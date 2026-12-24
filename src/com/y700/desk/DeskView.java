@@ -1,0 +1,1274 @@
+package com.y700.desk;
+
+import android.app.ActivityOptions;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.Display;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** 纯 Java 自绘桌面视图：平板与外接屏共用视觉语言，完整支持手柄与小米遥控器。 */
+final class DeskView extends View implements ModeController.Listener, AppRepo.Listener {
+    private static final String TAG = "Y700DeskView";
+
+    private static final int POP_NONE = 0, POP_MODE = 1, POP_SETTINGS = 2, POP_CTX = 3, POP_RES = 4;
+    private static final String[] CATS = {"全部", "影音娱乐", "游戏", "社交", "效率工具"};
+    private static final String[] WEEK = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
+
+    private static final int K_GRID = 1, K_HERO = 2, K_DOCK = 3, K_DRAWER = 4, K_CAT = 5, K_MODAL = 6;
+
+    static class Hit {
+        final RectF touch;
+        final RectF ring;
+        final String key;
+        final int kind;
+        Hit(float x, float y, float w, float h, float rx, float ry, float rw, float rh, String key, int kind) {
+            touch = new RectF(x, y, x + w, y + h);
+            ring = new RectF(rx, ry, rx + rw, ry + rh);
+            this.key = key;
+            this.kind = kind;
+        }
+    }
+
+    private static final class HItem {
+        final String cap, text;
+        HItem(String cap, String text) { this.cap = cap; this.text = text; }
+    }
+
+    private final MainActivity host;
+    private final ModeController mc;
+    private final InputTracker tracker;
+    private final AppRepo repo;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final SimpleDateFormat tf = new SimpleDateFormat("HH:mm", Locale.getDefault());
+
+    private boolean isExternal;
+    private Theme th;
+    private String focusKey = "grid:0";
+    private String savedFocusKey = "grid:0";
+    private List<Hit> lastHits = new ArrayList<>();
+    private final Map<String, String> modalActions = new HashMap<>();
+    private final RectF modalCard = new RectF();
+
+    private boolean drawerOpen = false;
+    private int drawerCat = 0;
+    private int drawerFirstRow = 0;
+    private String searchQuery = "";
+    private List<AppRepo.Item> drawerCache = new ArrayList<>();
+
+    private int popup = POP_NONE;
+    private AppRepo.Item ctxItem = null;
+    private long restoreConfirmUntil = 0;
+
+    private String toastText = "";
+    private long toastUntil = 0;
+
+    private float downX, downY;
+    private int downFirstRow = 0;
+    private Hit downHit = null;
+    private boolean touchMoved = false, longTouchFired = false;
+
+    private int batteryPct = 80;
+    private long lastBatQueryMs = 0;
+    private List<AppRepo.Item> favCache = new ArrayList<>();
+    private long favCacheTime = 0;
+
+    private final Runnable touchLongTask = new Runnable() {
+        @Override public void run() {
+            if (touchMoved || downHit == null) return;
+            AppRepo.Item it = itemForHit(downHit);
+            if (it != null) {
+                longTouchFired = true;
+                openCtxMenu(it);
+            }
+        }
+    };
+
+    DeskView(MainActivity act, boolean isExternal) {
+        super(act);
+        this.host = act;
+        this.isExternal = isExternal;
+        this.mc = ModeController.get(act);
+        this.tracker = InputTracker.get(act);
+        this.repo = MainActivity.sharedRepo(act);
+        setFocusable(true);
+        setFocusableInTouchMode(false);
+        refreshTheme();
+        focusKey = isExternal ? "edock:0" : "grid:0";
+    }
+
+    void setExternalMode(boolean ext) {
+        if (this.isExternal != ext) {
+            this.isExternal = ext;
+            focusKey = ext ? "edock:0" : "grid:0";
+            drawerOpen = false;
+            popup = POP_NONE;
+        }
+    }
+
+    private void refreshTheme() {
+        boolean dark = Store.dark(host);
+        if (th == null || th.dark != dark) th = new Theme(dark);
+    }
+
+    void cleanup() { h.removeCallbacks(touchLongTask); }
+
+    void resetToHome() {
+        drawerOpen = false;
+        drawerFirstRow = 0;
+        popup = POP_NONE;
+        focusKey = isExternal ? "edock:0" : "grid:0";
+        invalidate();
+    }
+
+    @Override public void onModeChanged() { refreshTheme(); postInvalidate(); }
+
+    @Override public void onAppsChanged() { favCacheTime = 0; postInvalidate(); }
+
+    void toast(String s) {
+        toastText = s;
+        toastUntil = android.os.SystemClock.uptimeMillis() + 2300;
+        h.removeCallbacks(toastClear);
+        h.postDelayed(toastClear, 2400);
+        postInvalidate();
+    }
+
+    private final Runnable toastClear = new Runnable() { @Override public void run() { postInvalidate(); } };
+
+    private boolean isControlledScreen() {
+        MainActivity target = MainActivity.resolveTargetInstance(host);
+        return target == host;
+    }
+
+    private boolean shouldDrawFocus() {
+        return tracker.hasAny() && !tracker.touchMode && isControlledScreen();
+    }
+
+    private float designW() { return isExternal ? 1920f : 1520f; }
+    private float designH() { return isExternal ? 1080f : 952f; }
+
+    private float[] toDesign(float x, float y) {
+        float dw = designW(), dh = designH();
+        float s = Math.min(getWidth() / dw, getHeight() / dh);
+        float ox = (getWidth() - dw * s) * 0.5f;
+        float oy = (getHeight() - dh * s) * 0.5f;
+        return new float[]{(x - ox) / s, (y - oy) / s};
+    }
+
+    // ==================== 主绘制入口 ====================
+    @Override protected void onDraw(Canvas c) {
+        this.cHelper = c;
+        super.onDraw(c);
+        refreshTheme();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastBatQueryMs > 20000) queryBattery();
+
+        int w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        Theme.drawWallpaper(c, w, h, th.dark);
+
+        float dw = designW(), dh = designH();
+        float s = Math.min(w / dw, h / dh);
+        float ox = (w - dw * s) * 0.5f;
+        float oy = (h - dh * s) * 0.5f;
+
+        c.save();
+        c.translate(ox, oy);
+        c.scale(s, s);
+
+        List<Hit> hits = new ArrayList<>();
+        modalActions.clear();
+
+        if (popup != POP_NONE) {
+            // 底层照常画桌面但不可聚焦
+            List<Hit> ignored = new ArrayList<>();
+            if (!isExternal) drawTablet(c, ignored); else drawExternal(c, ignored);
+            c.drawRect(0, 0, dw, dh, Theme.paint(0x780A162C));
+            if (popup == POP_MODE) drawModePopup(c, hits);
+            else if (popup == POP_SETTINGS) drawSettingsPopup(c, hits);
+            else if (popup == POP_CTX) drawCtxPopup(c, hits);
+            else if (popup == POP_RES) drawResPopup(c, hits);
+        } else if (!isExternal) {
+            if (drawerOpen) drawDrawer(c, hits);
+            else drawTablet(c, hits);
+        } else {
+            List<Hit> baseHits = new ArrayList<>();
+            drawExternal(c, baseHits);
+            if (drawerOpen) {
+                float ks = Math.min(dw / 1520f, dh / 952f);
+                float kox = (dw - 1520f * ks) / 2f, koy = (dh - 952f * ks) / 2f;
+                c.save();
+                c.translate(kox, koy);
+                c.scale(ks, ks);
+                List<Hit> dhits = new ArrayList<>();
+                drawDrawer(c, dhits);
+                c.restore();
+                for (Hit item : dhits) hits.add(scaleHit(item, ks, kox, koy));
+            } else {
+                hits.addAll(baseHits);
+            }
+        }
+
+        lastHits = new ArrayList<>(hits);
+        Hit cur = findHit(hits, focusKey);
+        if (cur == null && !hits.isEmpty()) {
+            // 默认落到更安全的焦点
+            cur = hits.get(0);
+            focusKey = cur.key;
+        }
+
+        if (shouldDrawFocus() && cur != null) {
+            float r = Math.min(cur.ring.width(), 30f);
+            c.drawRoundRect(cur.ring.left - 4, cur.ring.top - 4, cur.ring.right + 4, cur.ring.bottom + 4, r + 6, r + 6,
+                    Theme.stroke(withAlpha(th.blue, 0x44), 10f));
+            c.drawRoundRect(cur.ring.left - 1.5f, cur.ring.top - 1.5f, cur.ring.right + 1.5f, cur.ring.bottom + 1.5f, r, r,
+                    Theme.stroke(th.blue, 3.2f));
+        }
+
+        if (now < toastUntil && toastText != null && !toastText.isEmpty()) {
+            Paint tp = Theme.text(18f, Color.WHITE, false);
+            tp.setTextAlign(Paint.Align.CENTER);
+            float tw = tp.measureText(toastText) + 48f;
+            float tx = (dw - tw) / 2f, ty = 66f;
+            rr(c, tx, ty, tw, 44f, 22f, Theme.paint(0xE6162A4B));
+            tp.setTextAlign(Paint.Align.LEFT);
+            c.drawText(toastText, tx + 24f, ty + 29f, tp);
+        }
+
+        c.restore();
+    }
+
+    private static Hit scaleHit(Hit h, float ks, float ox, float oy) {
+        return new Hit(
+                h.touch.left * ks + ox, h.touch.top * ks + oy,
+                h.touch.width() * ks, h.touch.height() * ks,
+                h.ring.left * ks + ox, h.ring.top * ks + oy,
+                h.ring.width() * ks, h.ring.height() * ks,
+                h.key, h.kind);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private void queryBattery() {
+        lastBatQueryMs = android.os.SystemClock.uptimeMillis();
+        try {
+            Intent st = host.getApplicationContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (st != null) {
+                int lv = st.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int sc = st.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                if (lv >= 0 && sc > 0) batteryPct = Math.round(lv * 100f / sc);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private List<AppRepo.Item> getFavsCached() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - favCacheTime > 2000) {
+            favCache = repo.favorites();
+            favCacheTime = now;
+        }
+        return favCache;
+    }
+
+    // ==================== 平板桌面 ====================
+    private void drawTablet(Canvas c, List<Hit> hits) {
+        float dw = 1520f;
+        c.drawText("Y700 Desk", 48, 35, Theme.text(19f, th.textMain, true));
+        int st = mc.state();
+        String modeLabel = st == ModeController.ST_EXTEND ? "扩展模式" : st == ModeController.ST_MIRROR ? "镜像模式" : "日用模式";
+        float chipW = modeLabel.length() * 14f + 36f;
+        rr(c, 166, 16, chipW, 26, 13, Theme.paint(th.blueSoft));
+        c.drawCircle(179, 29, 3.2f, Theme.paint(th.blue));
+        c.drawText(modeLabel, 190, 35, Theme.text(13.5f, th.dark ? 0xFF8EC2FF : th.blueStrong, true));
+
+        float rx = dw - 44;
+        c.drawText(tf.format(Calendar.getInstance().getTime()), rx - 46, 35, Theme.text(18f, th.textMain, true));
+        rx -= 92;
+        rr(c, rx - 34, 20, 26, 14, 4, Theme.stroke(th.textSub, 1.8f));
+        rr(c, rx - 31, 23, 20f * batteryPct / 100f, 8, 2, Theme.paint(th.textSub));
+        rr(c, rx - 7, 24, 2.5f, 6, 1, Theme.paint(th.textSub));
+        c.drawText(batteryPct + "%", rx - 70, 35, Theme.text(14f, th.textSub, false));
+        rx -= 112;
+        Theme.drawIcon(c, "wifi", rx, 27, 23, th.textSub);
+        rx -= 34;
+        if (tracker.hasGamepad) { Theme.drawIcon(c, "gamepad", rx, 27, 24, tracker.activeType == InputTracker.GAMEPAD ? th.blue : th.textSub); rx -= 32; }
+        if (tracker.hasRemote) { Theme.drawIcon(c, "remote", rx, 27, 20, tracker.activeType == InputTracker.REMOTE ? th.blue : th.textSub); }
+
+        Calendar cal = Calendar.getInstance();
+        c.drawText(tf.format(cal.getTime()), 48, 170, Theme.text(82f, th.textMain, false));
+        String date = (cal.get(Calendar.MONTH) + 1) + "月" + cal.get(Calendar.DAY_OF_MONTH) + "日  " + WEEK[cal.get(Calendar.DAY_OF_WEEK) - 1];
+        c.drawText(date, 48, 208, Theme.text(20f, th.textSub, false));
+
+        float ex = dw - 48 - 344, ey = 104, ew = 344, eh = 132;
+        rr(c, ex, ey, ew, eh, 26, Theme.paint(th.glass));
+        rr(c, ex, ey, ew, eh, 26, Theme.stroke(th.glassBorder, 1.5f));
+        rr(c, ex + 22, ey + 36, 60, 60, 16, Theme.paint(th.blueSoft));
+        Theme.drawIcon(c, "monitor", ex + 52, ey + 66, 34, th.blue);
+        c.drawText("外接显示器", ex + 100, ey + 56, Theme.text(20f, th.textMain, true));
+        c.drawText(extSummaryText(), ex + 100, ey + 86, Theme.text(14.5f, th.textSub, false));
+        c.drawText("›", ex + ew - 26, ey + 38, Theme.text(22f, th.textFaint, false));
+        hits.add(new Hit(ex, ey, ew, eh, ex, ey, ew, eh, "hero", K_HERO));
+
+        c.drawText("常用应用", 48, 303, Theme.text(21f, th.textMain, true));
+        c.drawText(isControlledScreen() ? "方向键移动焦点" : "手柄操控在外屏", 158, 302, Theme.text(14f, th.textFaint, false));
+        drawChipLabel(c, "常用", dw - 48 - 164, 274, true);
+        drawChipLabel(c, "最近使用", dw - 48 - 100, 274, false);
+
+        List<AppRepo.Item> favs = getFavsCached();
+        float gx = 48, gy = 324, cw = (dw - 96 - 4 * 20) / 5f, ch = 168;
+        for (int i = 0; i < 10; i++) {
+            int col = i % 5, row = i / 5;
+            float x = gx + col * (cw + 20), y = gy + row * (ch + 14);
+            AppRepo.Item it = i < favs.size() ? favs.get(i) : null;
+            float icx = x + cw / 2f;
+            if (it != null) {
+                drawAppIcon(c, it, icx - 43, y + 12, 86, 23);
+                drawCenteredText(c, it.label, icx, y + 140, 18, th.textMain, false, cw - 16);
+            } else {
+                rr(c, icx - 43, y + 12, 86, 86, 23, Theme.paint(th.blueSoft));
+                drawCenteredText(c, "空", icx, y + 140, 18, th.textFaint, false, cw - 16);
+            }
+            hits.add(new Hit(x, y, cw, ch, icx - 78, y, 156, ch - 4, "grid:" + i, K_GRID));
+        }
+
+        float dockW = 622, dockH = 120, dx0 = (dw - dockW) / 2f, dy0 = 806;
+        rr(c, dx0, dy0, dockW, dockH, 34, Theme.paint(th.glass));
+        rr(c, dx0, dy0, dockW, dockH, 34, Theme.stroke(th.glassBorder, 1.5f));
+        List<AppRepo.Item> dk = repo.dock;
+        float itemX = dx0 + 24;
+        for (int i = 0; i < 4; i++) {
+            AppRepo.Item it = i < dk.size() ? dk.get(i) : null;
+            drawDockItem(c, it != null ? it.label : "", it, null, itemX, dy0 + 10, false);
+            hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock:" + i, K_DOCK));
+            itemX += 96 + 18;
+        }
+        c.drawRect(itemX + 2, dy0 + 34, itemX + 3.5f, dy0 + 86, Theme.paint(th.glassBorder));
+        itemX += 22;
+        drawDockItem(c, "全部应用", null, "allapps", itemX, dy0 + 10, true);
+        hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock:4", K_DOCK));
+
+        drawTabletBottomHint(c, dw / 2f, 773f);
+    }
+
+    private String extSummaryText() {
+        String s = mc.extSummary();
+        return mc.extDisplayId() >= 0 ? ("已连接 · " + s) : "未连接 · 点按设置有线投屏";
+    }
+
+    private void drawChipLabel(Canvas c, String label, float x, float y, boolean active) {
+        Paint p = Theme.text(14f, active ? th.blueStrong : th.textSub, false);
+        float w = p.measureText(label) + 32f;
+        rr(c, x, y, w, 30, 15, Theme.paint(active ? th.blueSoft : th.glass));
+        c.drawText(label, x + 16, y + 20, p);
+    }
+
+    private void drawDockItem(Canvas c, String label, AppRepo.Item it, String customGlyph, float x, float y, boolean isAll) {
+        float ix = x + 20, iy = y + 6;
+        if (isAll) {
+            rr(c, ix, iy, 56, 56, 16, Theme.paint(th.blueSoft));
+            Theme.drawIcon(c, "allapps", ix + 28, iy + 28, 34, th.blue);
+            drawCenteredText(c, label, x + 48, y + 88, 13.5f, th.blue, true, 94);
+        } else {
+            drawAppIcon(c, it, ix, iy, 56, 16);
+            drawCenteredText(c, label, x + 48, y + 88, 13.5f, th.textMain, false, 94);
+        }
+    }
+
+    private void drawAppIcon(Canvas c, AppRepo.Item it, float x, float y, float size, float radius) {
+        Bitmap bmp = it != null ? repo.iconFor(it) : null;
+        if (bmp != null) {
+            Theme.drawBitmapRounded(c, bmp, new RectF(x, y, x + size, y + size), radius);
+        } else {
+            rr(c, x, y, size, size, radius, Theme.paint(th.blueSoft));
+            if (it != null && it.label != null && !it.label.isEmpty()) {
+                drawCenteredText(c, it.label.substring(0, 1), x + size / 2, y + size * 0.68f, size * 0.46f, th.blue, true, size);
+            }
+        }
+    }
+
+    private void drawCenteredText(Canvas c, String s, float cx, float baseline, float size, int color, boolean bold, float maxWidth) {
+        if (s == null) return;
+        String text = ellipsize(s, size, maxWidth);
+        Paint p = Theme.text(size, color, bold);
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(text, cx, baseline, p);
+    }
+
+    private String ellipsize(String s, float size, float maxW) {
+        Paint p = Theme.text(size, 0, false);
+        if (p.measureText(s) <= maxW) return s;
+        String ell = "…";
+        int n = s.length();
+        while (n > 1 && p.measureText(s.substring(0, n) + ell) > maxW) n--;
+        return s.substring(0, Math.max(1, n)) + ell;
+    }
+
+    // ==================== 外屏桌面 ====================
+    private void drawExternal(Canvas c, List<Hit> hits) {
+        float dw = 1920f, dh = 1080f;
+        Calendar cal = Calendar.getInstance();
+        c.drawText(tf.format(cal.getTime()), 110, 218, Theme.text(128f, th.textMain, false));
+        String date = (cal.get(Calendar.MONTH) + 1) + "月" + cal.get(Calendar.DAY_OF_MONTH) + "日  " + WEEK[cal.get(Calendar.DAY_OF_WEEK) - 1];
+        String ctrlSub = tracker.hasAny() ? (isControlledScreen() ? "  ·  手柄/遥控操控中" : "  ·  手柄/遥控在平板") : "";
+        c.drawText(date + "  ·  扩展桌面" + ctrlSub, 110, 274, Theme.text(32f, th.textSub, false));
+
+        boolean extDockOn = Store.extDock(host);
+        float dockH = 146f, dockTop = dh - 48 - dockH;
+        float dockW = 904f, dx0 = (dw - dockW) / 2f;
+        if (extDockOn) {
+            rr(c, dx0, dockTop, dockW, dockH, 40, Theme.paint(th.glass));
+            rr(c, dx0, dockTop, dockW, dockH, 40, Theme.stroke(th.glassBorder, 1.5f));
+            AppRepo.Item[] five = extDockFive();
+            float ix = dx0 + 38;
+            for (int i = 0; i < 5; i++) {
+                AppRepo.Item it = five[i];
+                if (it != null) {
+                    drawAppIcon(c, it, ix + 22, dockTop + 18, 68, 19);
+                    drawCenteredText(c, it.label, ix + 56, dockTop + 110, 18, th.textMain, false, 108);
+                }
+                hits.add(new Hit(ix - 6, dockTop + 8, 124, 130, ix + 4, dockTop + 8, 104, 124, "edock:" + i, K_DOCK));
+                ix += 112 + 28;
+            }
+            c.drawRect(ix + 4, dockTop + 40, ix + 6, dockTop + 104, Theme.paint(th.glassBorder));
+            ix += 26;
+            rr(c, ix + 22, dockTop + 18, 68, 68, 19, Theme.paint(th.blueSoft));
+            Theme.drawIcon(c, "allapps", ix + 56, dockTop + 52, 42, th.blue);
+            drawCenteredText(c, "全部", ix + 56, dockTop + 110, 18, th.blue, true, 108);
+            hits.add(new Hit(ix - 6, dockTop + 8, 124, 130, ix + 4, dockTop + 8, 104, 124, "edock:5", K_DOCK));
+        }
+
+        if (tracker.hasAny()) {
+            float hintY = extDockOn ? (dockTop - 48) : (dh - 64);
+            if (isControlledScreen()) drawExtControlledHint(c, dw / 2f, hintY);
+            else drawStandbyText(c, standbyMessage(true), dw / 2f, hintY, true);
+        }
+    }
+
+    private String standbyMessage(boolean onExternal) {
+        boolean gp = tracker.activeType == InputTracker.GAMEPAD;
+        String keyName = gp ? "Select" : "长按≡";
+        if (onExternal) return "手柄/遥控正在操控平板  ·  按 " + keyName + " 切到外屏桌面";
+        return "手柄/遥控正在操控外屏  ·  按 " + keyName + " 切回平板桌面";
+    }
+
+    private AppRepo.Item[] extDockFive() {
+        AppRepo.Item[] out = new AppRepo.Item[5];
+        List<AppRepo.Item> dk = repo.dock;
+        if (dk.size() > 0) out[0] = dk.get(0);
+        if (dk.size() > 1) out[1] = dk.get(1);
+        List<AppRepo.Item> fav = getFavsCached();
+        if (fav.size() > 0) out[2] = fav.get(0);
+        if (fav.size() > 1) out[3] = fav.get(1);
+        if (dk.size() > 3) out[4] = dk.get(3);
+        return out;
+    }
+
+    // ==================== 抽屉 ====================
+    private void drawDrawer(Canvas c, List<Hit> hits) {
+        float dw = 1520f, dh = 952f;
+        c.drawRect(0, 0, dw, dh, Theme.paint(th.glassStrong));
+        c.drawText("全部应用", 48, 118, Theme.text(30f, th.textMain, true));
+
+        float sx = 250, sy = 82, sw = 450, sh = 48;
+        rr(c, sx, sy, sw, sh, 24, Theme.paint(th.glass));
+        rr(c, sx, sy, sw, sh, 24, Theme.stroke(th.glassBorder, 1.5f));
+        Theme.drawIcon(c, "search", sx + 26, sy + 24, 22, th.textFaint);
+        String stext = searchQuery.isEmpty()
+                ? ("点击搜索应用名称（" + (tracker.activeType == InputTracker.REMOTE ? "OK 键" : "X 键") + "也可打开）")
+                : ("搜索：" + searchQuery + "（点按清除）");
+        c.drawText(stext, sx + 48, sy + 30, Theme.text(15f, th.textFaint, false));
+        hits.add(new Hit(sx, sy, sw, sh, sx, sy, sw, sh, "search", K_CAT));
+
+        // 右侧对齐分类标签
+        float[] cws = new float[CATS.length];
+        float totalCw = 0;
+        for (int i = 0; i < CATS.length; i++) {
+            cws[i] = Theme.text(14f, th.textMain, false).measureText(CATS[i]) + 30f;
+            totalCw += cws[i];
+        }
+        totalCw += (CATS.length - 1) * 10f;
+        float cx = dw - 48 - totalCw;
+        for (int i = 0; i < CATS.length; i++) {
+            boolean on = i == drawerCat;
+            Paint p = Theme.text(14f, on ? th.blueStrong : th.textSub, on);
+            rr(c, cx, 90, cws[i], 32, 16, Theme.paint(on ? th.blueSoft : th.glass));
+            c.drawText(CATS[i], cx + 15, 111, p);
+            hits.add(new Hit(cx, 84, cws[i], 44, cx, 86, cws[i], 40, "cat:" + i, K_CAT));
+            cx += cws[i] + 10;
+        }
+
+        drawerCache = filterApps();
+        int totalRows = (drawerCache.size() + 7) / 8;
+        int maxFirst = Math.max(0, totalRows - 4);
+        if (drawerFirstRow > maxFirst) drawerFirstRow = maxFirst;
+        if (drawerFirstRow < 0) drawerFirstRow = 0;
+
+        float gx = 48, gy = 160, cw = (dw - 96 - 7 * 14) / 8f, ch = 152;
+        for (int r = 0; r < 4; r++) {
+            for (int col = 0; col < 8; col++) {
+                int globalIdx = (drawerFirstRow + r) * 8 + col;
+                if (globalIdx >= drawerCache.size()) break;
+                AppRepo.Item it = drawerCache.get(globalIdx);
+                float x = gx + col * (cw + 14), y = gy + r * ch;
+                drawAppIcon(c, it, x + cw / 2 - 32, y + 10, 64, 18);
+                drawCenteredText(c, it.label, x + cw / 2, y + 104, 15.5f, th.textMain, false, cw - 4);
+                hits.add(new Hit(x, y, cw, ch - 6, x + 4, y, cw - 8, ch - 12, "drawer:" + globalIdx, K_DRAWER));
+            }
+        }
+
+        if (tracker.hasAny()) drawDrawerBottomHint(c, dw / 2f, dh - 42);
+    }
+
+    private List<AppRepo.Item> filterApps() {
+        List<AppRepo.Item> out = new ArrayList<>();
+        String q = searchQuery.toLowerCase(Locale.US);
+        for (AppRepo.Item it : repo.all) {
+            if (drawerCat != 0 && it.cat != drawerCat) continue;
+            if (!q.isEmpty() && it.label.toLowerCase(Locale.US).indexOf(q) < 0 && it.pkg.toLowerCase(Locale.US).indexOf(q) < 0) continue;
+            out.add(it);
+        }
+        return out;
+    }
+
+    // ==================== 提示条绘制 ====================
+    private void drawTabletBottomHint(Canvas c, float cx, float yCenter) {
+        if (!tracker.hasAny()) return;
+        if (!isControlledScreen()) {
+            drawStandbyText(c, standbyMessage(false), cx, yCenter, false);
+            return;
+        }
+        boolean gp = tracker.activeType == InputTracker.GAMEPAD;
+        List<HItem> items = new ArrayList<>();
+        boolean extState2 = mc.extDisplayId() >= 0 && Store.outputState(host) == ModeController.ST_EXTEND;
+        if (extState2) items.add(new HItem("OWN", "当前操控：平板桌面"));
+        if (gp) {
+            items.add(new HItem("A", "打开"));
+            if (mc.extDisplayId() >= 0) items.add(new HItem("X", "投到外屏"));
+            items.add(new HItem("Y", "全部应用"));
+            if (extState2) items.add(new HItem("Select", "切到外屏"));
+            else items.add(new HItem("Start", "桌面设置"));
+        } else {
+            items.add(new HItem("OK", "打开"));
+            if (extState2) items.add(new HItem("PLAIN", "长按≡ 切到外屏"));
+            else {
+                items.add(new HItem("RMENU", "桌面菜单"));
+                items.add(new HItem("RBACK", "返回"));
+            }
+        }
+        drawHintItems(c, items, cx, yCenter, false);
+    }
+
+    private void drawExtControlledHint(Canvas c, float cx, float y) {
+        boolean gp = tracker.activeType == InputTracker.GAMEPAD;
+        List<HItem> items = new ArrayList<>();
+        items.add(new HItem("OWN", "当前操控：外屏桌面"));
+        if (gp) {
+            items.add(new HItem("A", "打开"));
+            items.add(new HItem("Y", "全部应用"));
+            items.add(new HItem("X", "切换模式"));
+            items.add(new HItem("Select", "切回平板"));
+        } else {
+            items.add(new HItem("OK", "打开"));
+            items.add(new HItem("RMENU", "菜单"));
+            items.add(new HItem("PLAIN", "长按≡ 切回平板"));
+        }
+        drawHintItems(c, items, cx, y, true);
+    }
+
+    private void drawStandbyText(Canvas c, String msg, float cx, float yCenter, boolean external) {
+        float ts = external ? 19f : 15f;
+        Paint p = Theme.text(ts, th.textSub, false);
+        float w = p.measureText(msg) + (external ? 68f : 50f);
+        float h = external ? 46f : 34f;
+        float x = cx - w / 2f, y = yCenter - h / 2f;
+        rr(c, x, y, w, h, h / 2f, Theme.paint(th.glass));
+        Paint st = Theme.stroke(th.blue, 1.5f);
+        st.setPathEffect(new DashPathEffect(new float[]{8f, 6f}, 0));
+        rr(c, x, y, w, h, h / 2f, st);
+        c.drawCircle(x + 20, yCenter, 4.5f, Theme.paint(th.textFaint));
+        c.drawText(msg, x + 36, yCenter + ts * 0.36f, p);
+    }
+
+    private void drawDrawerBottomHint(Canvas c, float cx, float y) {
+        List<HItem> items = new ArrayList<>();
+        if (tracker.activeType == InputTracker.GAMEPAD) {
+            items.add(new HItem("A", "打开应用"));
+            items.add(new HItem("X", "搜索筛选"));
+            items.add(new HItem("LB/RB", "切换分类"));
+            items.add(new HItem("B", "返回桌面"));
+        } else {
+            items.add(new HItem("OK", "打开应用"));
+            items.add(new HItem("PLAIN", "长按OK 应用菜单"));
+            items.add(new HItem("RMENU", "切换分类"));
+            items.add(new HItem("RBACK", "返回桌面"));
+        }
+        drawHintItems(c, items, cx, y, false);
+    }
+
+    private void drawHintItems(Canvas c, List<HItem> items, float cx, float yCenter, boolean external) {
+        if (items == null || items.isEmpty()) return;
+        float ts = external ? 18f : 14f;
+        Paint tp = Theme.text(ts, th.textSub, false);
+        float padH = external ? 24f : 18f;
+        float gap = external ? 24f : 18f;
+        float itemGap = external ? 9f : 7f;
+
+        float[] segWidths = new float[items.size()];
+        float totalW = padH * 2;
+        for (int i = 0; i < items.size(); i++) {
+            HItem it = items.get(i);
+            float w;
+            if ("OWN".equals(it.cap)) {
+                w = Theme.text(ts - 1.5f, Color.WHITE, true).measureText(it.text) + 42f;
+            } else if ("PLAIN".equals(it.cap)) {
+                w = tp.measureText(it.text);
+            } else {
+                float kw = keycapWidth(it.cap);
+                w = kw + itemGap + tp.measureText(it.text);
+            }
+            segWidths[i] = w;
+            totalW += w + (i > 0 ? gap : 0);
+        }
+
+        float x = cx - totalW / 2f, h = external ? 44f : 34f, top = yCenter - h / 2f;
+        rr(c, x, top, totalW, h, h / 2f, Theme.paint(th.hintBg));
+        rr(c, x, top, totalW, h, h / 2f, Theme.stroke(th.glassBorder, 1.2f));
+
+        float cur = x + padH;
+        for (int i = 0; i < items.size(); i++) {
+            HItem it = items.get(i);
+            if (i > 0) cur += gap;
+            if ("OWN".equals(it.cap)) {
+                Paint op = Theme.text(ts - 1.5f, Color.WHITE, true);
+                float bh = h - 10f;
+                rr(c, cur, yCenter - bh / 2f, segWidths[i], bh, bh / 2f, Theme.paint(th.blue));
+                c.drawCircle(cur + 15, yCenter, 3.2f, Theme.paint(Color.WHITE));
+                c.drawText(it.text, cur + 26, yCenter + (ts - 1.5f) * 0.36f, op);
+            } else if ("PLAIN".equals(it.cap)) {
+                c.drawText(it.text, cur, yCenter + ts * 0.36f, tp);
+            } else {
+                float kw = keycapWidth(it.cap);
+                drawKeycap(c, it.cap, cur, yCenter, kw, external);
+                c.drawText(it.text, cur + kw + itemGap, yCenter + ts * 0.36f, tp);
+            }
+            cur += segWidths[i];
+        }
+    }
+
+    private float keycapWidth(String cap) {
+        if (cap.equals("Select")) return 54f;
+        if (cap.equals("Start")) return 48f;
+        if (cap.equals("LB/RB")) return 58f;
+        if (cap.equals("A") || cap.equals("B") || cap.equals("X") || cap.equals("Y")) return 26f;
+        if (cap.equals("OK")) return 32f;
+        return 26f;
+    }
+
+    private void drawKeycap(Canvas c, String cap, float x, float cy, float kw, boolean external) {
+        float kh = external ? 32f : 26f, ky = cy - kh / 2f;
+        if (cap.equals("Select")) {
+            rr(c, x, ky, kw, kh, 7f, Theme.paint(th.blueSoft));
+            rr(c, x, ky, kw, kh, 7f, Theme.stroke(th.blue, 1.5f));
+            drawTextCenterIn(c, "Select", x + kw / 2, yBaseline(cy, 13f), Theme.text(external ? 14f : 12f, th.dark ? 0xFF9CCAFF : th.blueStrong, true));
+            return;
+        }
+        if (cap.equals("Start") || cap.equals("LB/RB")) {
+            rr(c, x, ky, kw, kh, 8f, Theme.paint(th.keyBg));
+            drawTextCenterIn(c, cap, x + kw / 2, yBaseline(cy, 12f), Theme.text(external ? 14f : 12f, th.keyFg, true));
+            return;
+        }
+        c.drawCircle(x + kw / 2f, cy, kh / 2f, Theme.paint(th.keyBg));
+        if (cap.equals("RBACK") || cap.equals("RMENU") || cap.equals("RHOME")) {
+            String icon = cap.equals("RBACK") ? "back" : cap.equals("RMENU") ? "menu" : "home";
+            Theme.drawIcon(c, icon, x + kw / 2f, cy, external ? 20f : 16f, th.keyFg);
+        } else {
+            Paint cp = Theme.text(cap.equals("OK") ? (external ? 12f : 10.5f) : (external ? 16f : 13.5f), th.keyFg, true);
+            cp.setTextAlign(Paint.Align.CENTER);
+            c.drawText(cap, x + kw / 2f, cy + (cap.equals("OK") ? 4f : 5f), cp);
+        }
+    }
+
+    private float yBaseline(float cy, float size) { return cy + size * 0.36f; }
+
+    private void drawTextCenterIn(Canvas c, String s, float cx, float baseline, Paint p) {
+        p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(s, cx, baseline, p);
+    }
+
+    // ==================== 弹窗 ====================
+    private float drawModalFrame(Canvas c, String title, String sub, float w, float h) {
+        float dw = designW(), dh = designH();
+        float x = (dw - w) / 2f, y = (dh - h) / 2f;
+        modalCard.set(x, y, x + w, y + h);
+        rr(c, x + 6, y + 10, w, h, 32, Theme.paint(0x26000000));
+        rr(c, x, y, w, h, 32, Theme.paint(th.glassStrong));
+        rr(c, x, y, w, h, 32, Theme.stroke(th.glassBorder, 1.8f));
+        c.drawText(title, x + 40, y + 58, Theme.text(28f, th.textMain, true));
+        if (sub != null) c.drawText(sub, x + 40, y + 90, Theme.text(15f, th.textSub, false));
+        Paint cl = Theme.text(15f, th.textFaint, false);
+        cl.setTextAlign(Paint.Align.RIGHT);
+        c.drawText("返回键关闭", x + w - 32, y + 56, cl);
+        return y + 116;
+    }
+
+    private void addModalItem(List<Hit> hits, int idx, RectF rect, String label, String value, String action, boolean selected, boolean card) {
+        rr(cHelper, rect.left, rect.top, rect.width(), rect.height(), card ? 22f : 14f, Theme.paint(selected ? th.blueSoft : th.glass));
+        rr(cHelper, rect.left, rect.top, rect.width(), rect.height(), card ? 22f : 14f, Theme.stroke(selected ? th.blue : th.glassBorder, selected ? 2f : 1.2f));
+
+        if (card) {
+            drawCenteredText(cHelper, label, rect.centerX(), rect.top + 48, 21f, selected ? th.blueStrong : th.textMain, true, rect.width() - 22);
+            if (!value.isEmpty()) drawCenteredText(cHelper, value, rect.centerX(), rect.top + 80, 14f, th.textSub, false, rect.width() - 22);
+            if (selected) drawCenteredText(cHelper, "✓ 当前", rect.centerX(), rect.bottom - 18, 13.5f, th.blueStrong, true, rect.width() - 22);
+        } else {
+            cHelper.drawText(label, rect.left + 24, rect.centerY() + 7, Theme.text(18f, th.textMain, false));
+            if (value != null && !value.isEmpty()) {
+                Paint vp = Theme.text(16.5f, selected ? th.blueStrong : th.textSub, false);
+                vp.setTextAlign(Paint.Align.RIGHT);
+                cHelper.drawText(value, rect.right - 24, rect.centerY() + 7, vp);
+            }
+        }
+        String key = "m:" + idx;
+        hits.add(new Hit(rect.left, rect.top, rect.width(), rect.height(), rect.left, rect.top, rect.width(), rect.height(), key, K_MODAL));
+        modalActions.put(key, action);
+    }
+
+    private Canvas cHelper;
+
+    private void drawModePopup(Canvas c, List<Hit> hits) {
+        float w = 1120f, h = 670f;
+        float top = drawModalFrame(c, "输出模式与显示参数", "外接屏：" + mc.extSummary(), w, h);
+        float x = modalCard.left + 40;
+        String[] titles = {"0 日用模式", "1 镜像模式", "2 扩展模式"};
+        String[] subs = {"普通手持平板桌面", "1:1 复刻平板画面到大屏", "外屏显示我们的桌面"};
+        int cur = mc.state();
+        float cardW = (w - 80 - 48) / 3f;
+        for (int i = 0; i < 3; i++) {
+            RectF r = new RectF(x + i * (cardW + 24), top, x + i * (cardW + 24) + cardW, top + 148);
+            addModalItem(hits, i, r, titles[i], subs[i], "mode:" + i, cur == i, true);
+        }
+
+        float y2 = top + 176;
+        c.drawText("有线投屏直控（不跳系统设置页）", x, y2 + 16, Theme.text(16f, th.textSub, true));
+        String[] bl = {
+            "声音：" + (mc.getOutputSound() == 1 ? "显示器" : "平板"),
+            "方位：位置 " + mc.getExtPosition(),
+            "分辨率 / 帧率 ›"
+        };
+        for (int i = 0; i < 3; i++) {
+            RectF r = new RectF(x + i * (cardW + 24), y2 + 30, x + i * (cardW + 24) + cardW, y2 + 106);
+            addModalItem(hits, 3 + i, r, bl[i], "", "disp:" + i, false, true);
+        }
+        c.drawText("分辨率与镜像切换需外接屏已连接；切回日用或扩展会自动恢复镜像前参数", x, y2 + 134, Theme.text(13.5f, th.textFaint, false));
+
+        String[] foot = {mc.isDefaultHome() ? "默认桌面：已是 Y700 Desk" : "设为默认桌面", "更多设置", "关闭"};
+        float fw = (w - 80 - 40) / 3f;
+        for (int i = 0; i < 3; i++) {
+            RectF r = new RectF(x + i * (fw + 20), modalCard.bottom - 100, x + i * (fw + 20) + fw, modalCard.bottom - 36);
+            addModalItem(hits, 6 + i, r, foot[i], "", "modefoot:" + i, false, false);
+        }
+    }
+
+    private void drawSettingsPopup(Canvas c, List<Hit> hits) {
+        float w = 980f, h = 880f;
+        float top = drawModalFrame(c, "Y700 Desk 设置", "方向键移动焦点，A / OK 切换选项，B / 返回键关闭", w, h);
+        float x = modalCard.left + 40, rw = w - 80;
+        long now = android.os.SystemClock.uptimeMillis();
+
+        String[][] rows = new String[][]{
+            {"默认桌面（HOME）", mc.isDefaultHome() ? "当前：Y700 Desk ✓" : "未设为默认（点击设置）", "role"},
+            {"多任务（最近任务）", mc.isA11yEnabled() ? "点击直接打开（已就绪）" : "需开启无障碍（点击开启）", "recents"},
+            {"系统导航方式（虚拟键/手势）", "点击打开系统导航页切换", "navmode"},
+            {"外观主题", th.dark ? "深蓝深色" : "白蓝浅色", "theme"},
+            {"外屏显示 Dock", Store.extDock(host) ? "开启（可隐藏）" : "已隐藏", "extdock"},
+            {"插线自动进入扩展模式", Store.autoExtOnPlug(host) ? "开启" : "关闭（手动切换）", "autoplug"},
+            {"手柄确认键位置", Store.confirmRight(host) ? "右方 B（Switch 布局）" : "下方 A（Xbox 布局）", "confirmpos"},
+            {"手柄/遥控器当前操控屏", mc.extDisplayId() >= 0 ? (Store.controlExt(host) ? "外屏桌面" : "平板桌面") : "平板桌面（未接外屏）", "control"},
+            {"一键恢复联想默认桌面", now < restoreConfirmUntil ? "再按一次确认恢复！" : "无 root 也可恢复（点两次执行）", "restore"},
+            {"关闭设置", "返回桌面", "close"}
+        };
+        float rh = 56f, gap = 7f;
+        for (int i = 0; i < rows.length; i++) {
+            float ry = top + i * (rh + gap);
+            if (ry + rh > modalCard.bottom - 18) break;
+            RectF r = new RectF(x, ry, x + rw, ry + rh);
+            addModalItem(hits, i, r, rows[i][0], rows[i][1], "set:" + rows[i][2], false, false);
+        }
+    }
+
+    private void drawCtxPopup(Canvas c, List<Hit> hits) {
+        if (ctxItem == null) { popup = POP_NONE; return; }
+        boolean hasExt = mc.extDisplayId() > 0;
+        int count = hasExt ? 4 : 3;
+        float w = 640f, h = 168 + count * 68f;
+        float top = drawModalFrame(c, ctxItem.label, "长按 OK / 长按触摸唤出的应用菜单", w, h);
+        float x = modalCard.left + 36, rw = w - 72;
+        List<String[]> items = new ArrayList<>();
+        items.add(new String[]{"打开应用", "ctx:open"});
+        if (hasExt) items.add(new String[]{"在外接屏全屏打开", "ctx:ext"});
+        items.add(new String[]{repo.isFavorite(ctxItem.pkg) ? "移出常用应用" : "固定到常用应用", "ctx:fav"});
+        items.add(new String[]{"应用详情", "ctx:info"});
+        for (int i = 0; i < items.size(); i++) {
+            float ry = top + i * 68f;
+            RectF r = new RectF(x, ry, x + rw, ry + 56);
+            addModalItem(hits, i, r, items.get(i)[0], "", items.get(i)[1], false, false);
+        }
+    }
+
+    private void drawResPopup(Canvas c, List<Hit> hits) {
+        List<ModeController.ResOption> opts = mc.resolutionOptions();
+        float w = 960f, h = 820f;
+        float top = drawModalFrame(c, "选择外接屏分辨率与帧率", "外接屏当前：" + mc.extSummary() + "（不改平板内屏分辨率）", w, h);
+        float x = modalCard.left + 40, colW = (w - 80 - 24) / 2f;
+        int maxItems = Math.min(opts.size(), 8);
+        for (int i = 0; i < maxItems; i++) {
+            int col = i % 2, row = i / 2;
+            float rx = x + col * (colW + 24), ry = top + row * 82;
+            RectF r = new RectF(rx, ry, rx + colW, ry + 68);
+            ModeController.ResOption o = opts.get(i);
+            addModalItem(hits, i, r, o.label, "", "res:" + o.mode.getModeId(), o.current, false);
+        }
+        RectF cb = new RectF(x, modalCard.bottom - 88, x + w - 80, modalCard.bottom - 30);
+        addModalItem(hits, 90, cb, "关闭", "", "close", false, false);
+    }
+
+    // ==================== 动作处理 ====================
+    private Hit findHit(List<Hit> list, String key) {
+        for (Hit h : list) if (h.key.equals(key)) return h;
+        return null;
+    }
+
+    void handleAction(String action) {
+        Log.i(TAG, "action=" + action + " ext=" + isExternal);
+        if ("back".equals(action)) {
+            if (popup != POP_NONE) closePopup();
+            else if (drawerOpen) { drawerOpen = false; invalidate(); }
+            return;
+        }
+        if (popup != POP_NONE) {
+            if ("up".equals(action) || "down".equals(action) || "left".equals(action) || "right".equals(action)) moveFocus(action);
+            else if ("ok".equals(action)) {
+                String ma = modalActions.get(focusKey);
+                Log.i(TAG, "modal ok focus=" + focusKey + " act=" + ma);
+                if (ma != null) runModalAction(ma);
+            }
+            return;
+        }
+
+        if ("menu".equals(action)) {
+            if (drawerOpen && tracker.activeType == InputTracker.REMOTE) {
+                drawerCat = (drawerCat + 1) % CATS.length;
+                drawerFirstRow = 0;
+                toast("已切换分类：" + CATS[drawerCat]);
+                invalidate();
+            } else openSettings();
+            return;
+        }
+        if ("y".equals(action)) {
+            drawerOpen = !drawerOpen;
+            if (drawerOpen) { savedFocusKey = focusKey; focusKey = "drawer:0"; }
+            else focusKey = "grid:0";
+            drawerFirstRow = 0;
+            invalidate();
+            return;
+        }
+        if ("l1".equals(action) || "r1".equals(action)) {
+            if (drawerOpen) {
+                drawerCat = (drawerCat + ("r1".equals(action) ? 1 : -1) + CATS.length) % CATS.length;
+                drawerFirstRow = 0;
+                focusKey = "drawer:0";
+                invalidate();
+            }
+            return;
+        }
+        if ("x".equals(action)) {
+            if (drawerOpen) { openSearchDialog(); return; }
+            if (mc.extDisplayId() > 0) {
+                AppRepo.Item it = focusedAppItem();
+                if (it != null) { launchItemOnExt(it, mc.extDisplayId()); return; }
+            }
+            toast("未连接外接显示器");
+            return;
+        }
+        if ("long_ok".equals(action)) {
+            AppRepo.Item it = focusedAppItem();
+            if (it != null) openCtxMenu(it);
+            return;
+        }
+        if ("ok".equals(action)) {
+            Hit h = findHit(lastHits, focusKey);
+            if (h != null) activateHit(h);
+            else if (!lastHits.isEmpty()) activateHit(lastHits.get(0));
+            return;
+        }
+        if ("up".equals(action) || "down".equals(action) || "left".equals(action) || "right".equals(action)) {
+            moveFocus(action);
+        }
+    }
+
+    private void runModalAction(String ma) {
+        if (ma.startsWith("mode:")) {
+            int s = Integer.parseInt(ma.substring(5));
+            popup = POP_NONE;
+            mc.setOutputState(s, host, toastSink());
+            invalidate();
+        } else if ("disp:0".equals(ma)) {
+            mc.toggleAudioTarget(toastSink());
+            invalidate();
+        } else if ("disp:1".equals(ma)) {
+            mc.cycleExtPosition(toastSink());
+            invalidate();
+        } else if ("disp:2".equals(ma)) {
+            if (mc.extDisplayId() < 0) { toast("请先连接外接显示器"); return; }
+            popup = POP_RES;
+            focusKey = "m:0";
+            invalidate();
+        } else if (ma.startsWith("modefoot:")) {
+            int i = Integer.parseInt(ma.substring(9));
+            if (i == 0) { popup = POP_NONE; mc.requestDefaultHome(host); }
+            else if (i == 1) openSettings();
+            else closePopup();
+        } else if (ma.startsWith("set:")) {
+            String k = ma.substring(4);
+            if ("role".equals(k)) { popup = POP_NONE; mc.requestDefaultHome(host); }
+            else if ("recents".equals(k)) { popup = POP_NONE; mc.openRecents(host, toastSink()); }
+            else if ("navmode".equals(k)) {
+                closePopup();
+                openSystemNavSettings();
+            }
+            else if ("theme".equals(k)) {
+                Store.sp(host).edit().putBoolean("dark", !th.dark).apply();
+                refreshTheme(); invalidate();
+            } else if ("extdock".equals(k)) {
+                Store.sp(host).edit().putBoolean("ext_dock", !Store.extDock(host)).apply();
+                mc.notifyAllMain(); invalidate();
+            } else if ("autoplug".equals(k)) {
+                Store.sp(host).edit().putBoolean("auto_ext_plug", !Store.autoExtOnPlug(host)).apply();
+                invalidate();
+            } else if ("confirmpos".equals(k)) {
+                Store.sp(host).edit().putBoolean("confirm_right", !Store.confirmRight(host)).apply();
+                invalidate();
+            } else if ("control".equals(k)) {
+                mc.toggleControlExt(toastSink());
+            } else if ("takeover".equals(k)) {
+                boolean cur = Store.sp(host).getBoolean("sec_home_disabled", false);
+                mc.setTakeOverSecondaryHome(!cur, toastSink());
+            } else if ("restore".equals(k)) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now < restoreConfirmUntil) {
+                    restoreConfirmUntil = 0;
+                    popup = POP_NONE;
+                    mc.restoreLenovoHome(host, toastSink());
+                } else {
+                    restoreConfirmUntil = now + 4000;
+                    toast("确认恢复联想默认桌面？请 4 秒内再按一次确认");
+                    h.postDelayed(new Runnable() { @Override public void run() { invalidate(); } }, 4100);
+                    invalidate();
+                }
+            } else if ("close".equals(k)) closePopup();
+        } else if (ma.startsWith("ctx:")) {
+            if (ctxItem == null) { closePopup(); return; }
+            String k = ma.substring(4);
+            AppRepo.Item it = ctxItem;
+            if ("open".equals(k)) { closePopup(); launchItem(it); }
+            else if ("ext".equals(k)) { closePopup(); launchItemOnExt(it, mc.extDisplayId()); }
+            else if ("fav".equals(k)) {
+                repo.toggleFavorite(it.pkg);
+                favCacheTime = 0;
+                toast(repo.isFavorite(it.pkg) ? "已固定到常用应用" : "已移出常用应用");
+                closePopup();
+            } else if ("info".equals(k)) { closePopup(); openAppDetails(it.pkg); }
+        } else if (ma.startsWith("res:")) {
+            int modeId = Integer.parseInt(ma.substring(4));
+            closePopup();
+            mc.setResolution(modeId, toastSink());
+        } else if ("close".equals(ma)) closePopup();
+    }
+
+    private ModeController.ToastSink toastSink() {
+        return new ModeController.ToastSink() { @Override public void toast(String s) { DeskView.this.toast(s); } };
+    }
+
+    private void openSettings() {
+        savedFocusKey = focusKey;
+        popup = POP_SETTINGS;
+        focusKey = "m:0";
+        invalidate();
+    }
+
+    private void openCtxMenu(AppRepo.Item it) {
+        savedFocusKey = focusKey;
+        ctxItem = it;
+        popup = POP_CTX;
+        focusKey = "m:0";
+        invalidate();
+    }
+
+    void closePopup() {
+        popup = POP_NONE;
+        restoreConfirmUntil = 0;
+        focusKey = savedFocusKey != null ? savedFocusKey : (isExternal ? "edock:0" : "grid:0");
+        invalidate();
+    }
+
+    private void moveFocus(String dir) {
+        if (!isControlledScreen() && popup == POP_NONE) return;
+
+        if (drawerOpen && popup == POP_NONE && focusKey.startsWith("drawer:")) {
+            int idx = Integer.parseInt(focusKey.substring(7));
+            int row = idx / 8;
+            if ("down".equals(dir) && row == drawerFirstRow + 3 && idx + 8 < drawerCache.size()) {
+                drawerFirstRow++;
+                focusKey = "drawer:" + (idx + 8);
+                invalidate(); return;
+            } else if ("up".equals(dir) && row == drawerFirstRow && drawerFirstRow > 0) {
+                drawerFirstRow--;
+                focusKey = "drawer:" + Math.max(0, idx - 8);
+                invalidate(); return;
+            }
+        }
+
+        List<Hit> list = lastHits;
+        if (list.isEmpty()) { invalidate(); return; }
+        Hit cur = findHit(list, focusKey);
+        if (cur == null) cur = list.get(0);
+        float cx = cur.ring.centerX(), cy = cur.ring.centerY();
+        Hit best = null;
+        float bestScore = Float.MAX_VALUE;
+        for (Hit el : list) {
+            if (el == cur) continue;
+            float ex = el.ring.centerX(), ey = el.ring.centerY();
+            float dx = ex - cx, dy = ey - cy;
+            boolean ok = false;
+            float score = 0;
+            if ("left".equals(dir) && dx < -6) { ok = true; score = Math.abs(dx) + Math.abs(dy) * 2.6f; }
+            else if ("right".equals(dir) && dx > 6) { ok = true; score = Math.abs(dx) + Math.abs(dy) * 2.6f; }
+            else if ("up".equals(dir) && dy < -6) { ok = true; score = Math.abs(dy) + Math.abs(dx) * 1.4f; }
+            else if ("down".equals(dir) && dy > 6) { ok = true; score = Math.abs(dy) + Math.abs(dx) * 1.4f; }
+            if (ok && score < bestScore) { bestScore = score; best = el; }
+        }
+        if (best != null) focusKey = best.key;
+        tracker.touchMode = false;
+        invalidate();
+    }
+
+    private void activateHit(Hit h) {
+        switch (h.kind) {
+            case K_GRID: {
+                int idx = Integer.parseInt(h.key.substring(5));
+                List<AppRepo.Item> list = getFavsCached();
+                if (idx >= 0 && idx < list.size()) {
+                    if (isExternal) launchItemOnExt(list.get(idx), host.getWindowManager().getDefaultDisplay().getDisplayId());
+                    else launchItem(list.get(idx));
+                }
+                break;
+            }
+            case K_HERO:
+                savedFocusKey = focusKey;
+                popup = POP_MODE;
+                focusKey = "m:" + mc.state();
+                invalidate();
+                break;
+            case K_DOCK: {
+                int i = Integer.parseInt(h.key.substring(5));
+                if (i == 4 || (isExternal && i == 5)) {
+                    drawerOpen = true;
+                    drawerFirstRow = 0;
+                    focusKey = "drawer:0";
+                    invalidate();
+                } else {
+                    List<AppRepo.Item> dk = repo.dock;
+                    if (i >= 0 && i < dk.size()) {
+                        AppRepo.Item it = dk.get(i);
+                        if (isExternal) launchItemOnExt(it, host.getWindowManager().getDefaultDisplay().getDisplayId());
+                        else launchItem(it);
+                    }
+                }
+                break;
+            }
+            case K_CAT:
+                if (h.key.equals("search")) {
+                    if (!searchQuery.isEmpty()) { searchQuery = ""; drawerFirstRow = 0; toast("已清除搜索"); invalidate(); }
+                    else openSearchDialog();
+                } else if (h.key.startsWith("cat:")) {
+                    drawerCat = Integer.parseInt(h.key.substring(4));
+                    drawerFirstRow = 0;
+                    focusKey = "drawer:0";
+                    invalidate();
+                }
+                break;
+            case K_MODAL: {
+                String ma = modalActions.get(h.key);
+                if (ma != null) runModalAction(ma);
+                break;
+            }
+        }
+    }
+
+    private AppRepo.Item itemForHit(Hit h) {
+        try {
+            int idx = Integer.parseInt(h.key.substring(h.key.indexOf(':') + 1));
+            if (h.kind == K_GRID && idx < getFavsCached().size()) return getFavsCached().get(idx);
+            if (h.kind == K_DRAWER) {
+                List<AppRepo.Item> l = filterApps();
+                if (idx < l.size()) return l.get(idx);
+            }
+            if (h.kind == K_DOCK && idx >= 0 && idx < repo.dock.size()) return repo.dock.get(idx);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private AppRepo.Item focusedAppItem() {
+        Hit h = findHit(lastHits, focusKey);
+        return h != null ? itemForHit(h) : null;
+    }
+
+    private void launchItem(AppRepo.Item it) {
+        if (it == null || it.launch == null) { toast("暂无可启动入口"); return; }
+        try {
+            Intent l = new Intent(it.launch);
+            l.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            host.startActivity(l);
+        } catch (Throwable t) { toast("无法启动 " + it.label); }
+    }
+
+    private void launchItemOnExt(final AppRepo.Item it, final int extId) {
+        if (it == null || it.launch == null || extId < 0) { launchItem(it); return; }
+        Display d = mc.extDisplay();
+        final int[] sz = new int[]{2560, 1440};
+        if (d != null) {
+            android.graphics.Point p = new android.graphics.Point();
+            d.getRealSize(p);
+            if (p.x > 0 && p.y > 0) { sz[0] = p.x; sz[1] = p.y; }
+        }
+        try {
+            Intent l = new Intent(it.launch).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(extId).setLaunchBounds(new Rect(0, 0, sz[0], sz[1]));
+            host.startActivity(l, opt.toBundle());
+        } catch (Throwable t) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    if (it.cls != null) RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -n " + it.pkg + "/" + it.cls, 5000);
+                    else RootExec.run("/system/bin/am start --display " + extId + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER", 5000);
+                }
+            }).start();
+        }
+    }
+
+    private void openSystemNavSettings() {
+        try {
+            Intent it = new Intent().setClassName("com.android.settings", "com.android.settings.Settings$NavigationSettingsActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            host.startActivity(it);
+        } catch (Throwable t) {
+            try { host.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void openAppDetails(String pkg) {
+        try {
+            Intent it = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            host.startActivity(it);
+        } catch (Throwable t) { toast("无法打开应用详情"); }
+    }
+
+    private void openSearchDialog() {
+        try {
+            final android.widget.EditText et = new android.widget.EditText(host);
+            et.setHint("输入应用名称（拼音/汉字/英文）");
+            et.setSingleLine(true);
+            new android.app.AlertDialog.Builder(host)
+                .setTitle("搜索应用")
+                .setView(et)
+                .setPositiveButton("筛选", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        searchQuery = et.getText() != null ? et.getText().toString().trim() : "";
+                        drawerOpen = true;
+                        drawerFirstRow = 0;
+                        focusKey = "drawer:0";
+                        invalidate();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+        } catch (Throwable t) { toast("搜索暂不可用"); }
+    }
+
+    // ==================== 触摸 ====================
+    @Override public boolean onTouchEvent(MotionEvent ev) {
+        tracker.noteMotion(ev);
+        float[] d = toDesign(ev.getX(), ev.getY());
+        float x = d[0], y = d[1];
+        int a = ev.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            downX = x; downY = y; touchMoved = false; longTouchFired = false;
+            downFirstRow = drawerFirstRow;
+            downHit = findHitAt(x, y);
+            h.removeCallbacks(touchLongTask);
+            if (downHit != null && itemForHit(downHit) != null) h.postDelayed(touchLongTask, 600);
+            invalidate();
+            return true;
+        } else if (a == MotionEvent.ACTION_MOVE) {
+            if (Math.hypot(x - downX, y - downY) > 16) {
+                touchMoved = true;
+                h.removeCallbacks(touchLongTask);
+            }
+            if (drawerOpen && popup == POP_NONE && touchMoved) {
+                float rowStride = 152f;
+                int shift = -Math.round((y - downY) / rowStride);
+                int maxFirst = Math.max(0, (filterApps().size() + 7) / 8 - 4);
+                drawerFirstRow = Math.max(0, Math.min(maxFirst, downFirstRow + shift));
+                invalidate();
+            }
+            return true;
+        } else if (a == MotionEvent.ACTION_UP) {
+            h.removeCallbacks(touchLongTask);
+            if (longTouchFired) { longTouchFired = false; return true; }
+            if (!touchMoved) {
+                Hit h = findHitAt(x, y);
+                if (h != null) activateHit(h);
+                else if (popup != POP_NONE && !modalCard.contains(x, y)) closePopup();
+            }
+            return true;
+        } else if (a == MotionEvent.ACTION_CANCEL) {
+            h.removeCallbacks(touchLongTask);
+            touchMoved = true;
+            return true;
+        }
+        return true;
+    }
+
+    private Hit findHitAt(float x, float y) {
+        for (int i = lastHits.size() - 1; i >= 0; i--) {
+            Hit h = lastHits.get(i);
+            if (h.touch.contains(x, y)) return h;
+        }
+        return null;
+    }
+
+    private void rr(Canvas c, float x, float y, float w, float h, float r, Paint p) {
+        c.drawRoundRect(x, y, x + w, y + h, r, r, p);
+    }
+}

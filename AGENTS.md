@@ -70,6 +70,21 @@
 6. **不猜测注入目标与生命周期**：注入触摸/鼠标/按键统一走守护 `injDisplay()` 目标；进入外屏会话才设置外接屏 id，退出控制台、FIFO 断开、App 异常退出时必须复位（老项目已在 FIFO `fifo closed` 分支加 `injDisp = -1` 兜底）。
 7. **状态栏归属区分**：外接屏顶部 `StatusBar141` 属 `com.android.systemui`（换桌面不会消失，高约 52px）；底部白色 Dock `Taskbar_dp` 属 `com.zui.launcher`（替代外接 HOME 后预期消失，待 v0.2 实测）。
 
+## 4.5 本机实测铁律补充（2026-12-24 骨架 v0.1 验证得出，后续开发必看）
+
+1. **构建方式**：PowerShell 工具里 `Start-Process -FilePath ".\build.bat" -Wait -PassThru -NoNewWindow -RedirectStandardOutput out_build_stdout.log -RedirectStandardError out_build_stderr.log` 并检查 `$out -match 'BUILD_OK'`（不要把日志文件留在 git 跟踪区，跑完删掉）。APK 在 `out/y700-desk.apk`。
+2. **本机 `cmd role` 命令名不是 `set-role-holder`**：本机实测只支持 `get-role-holders` / `add-role-holder` / `remove-role-holder` / `clear-role-holders`。切换 HOME 用：
+   `cmd role clear-role-holders --user 0 android.app.role.HOME; cmd role add-role-holder --user 0 android.app.role.HOME <pkg>`（设为 ZUI 时 `<pkg>` 为 `com.zui.launcher`）。
+3. **本机 root 方案是 ZygiskSU（`zygisksu` 模块 + `.allowlist` USK 二进制库）**：**未授权 App 的进程挂载命名空间里根本不存在 `/system/bin/su`**（连 `ls` 都 ENOENT，`RootExec` 直接 IOException），所以 App 自己无法靠调 `su` 弹窗请求权限——必须由用户在 KernelSU 管理器（`me.weishu.kernelsu`）给 `com.y700.desk` 打开 root 开关授权后，`/system/bin/su` 才会挂进它的命名空间。
+   - **因此核心桌面功能一律设计成无 root 也可用**：默认 HOME 切换走 `RoleManager.createRequestRoleIntent`；多任务走无障碍 `GLOBAL_ACTION_RECENTS`；恢复联想桌面无 root 时自动弹系统官方桌面选择框兜底（`restoreLenovoHome` 已内置双路径）。
+   - root 功能（切外屏物理分辨率 `service call SurfaceFlinger 1035 i32 <modeId> i64 <physId>`、写 `Settings.System` 镜像键 `zui_dp_display_pc_mode`/`projection_mode_last_value`、禁用联想副屏桌面组件）只在用户授予 App root 后生效。
+4. **ZUI 隐私弹窗与悬浮窗限制**：`queryIntentActivities` 首次触发「正在尝试读取应用列表」安全中心弹窗（说重启后生效），root 执行 `appops set com.y700.desk GET_INSTALLED_APP allow` 后 force-stop 重启生效。`SYSTEM_ALERT_WINDOW` 用 `appops set ... allow` 也会被 ZUI 改回 `default`——**不要在本项目做悬浮窗 HUD / 悬浮球方案**。
+5. **手势与虚拟键导航真相**：手势上滑监听属于 `com.zui.launcher` 的 `[Gesture Monitor] swipe-up`（Quickstep），把默认 HOME 换成 `com.y700.desk` 后手指上滑失效（多任务硬件键 `APP_SWITCH=187` 仍能打开联想 `RecentsActivity`）。**联想原生「虚拟键导航」可用且与自定义默认桌面完美兼容**（实测底部 `≡ ○ ‹` 三键返回/主页/多任务全部正常）：开启需同时写 `settings put secure navigation_mode 0` 和 `settings put system launcher_navigation_mode 0`；恢复手势是两个都写 `2`。ZUI 导航设置页 Activity 是 `com.android.settings/.Settings$NavigationSettingsActivity`（页面内选项叫「手势导航 / 虚拟键导航」）。用户原始配置是手势（两项均为 `2`）、息屏超时 `screen_off_timeout=60000`。
+6. **无障碍服务纪律**：必须在 `install` 和 `am force-stop` **之后**再写 `enabled_accessibility_services` 和 `accessibility_enabled=1`（先开无障碍再 force-stop 会被系统清空重置）。服务声明必须 `android:exported="true"` + `android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"`。开启后 `GLOBAL_ACTION_RECENTS` 零 root 直开联想最近任务（小米遥控器路径：设置里 `≡ → 下 → OK`）。
+7. **小米蓝牙语音遥控器实测键码**：设备名 `小米蓝牙语音遥控器 Keyboard`（`isExternal()=true`、`KEYBOARD_TYPE_NON_ALPHABETIC`、`src=0x101`，内核节点如 `/dev/input/event10` 需动态查 `getevent -pl`）。它的 OK 键内核码是 `KEY_ENTER(28)`（映射 Android `ENTER`，不是 353！），菜单键是 `KEY_COMPOSE(127)`（映射 `MENU`），返回 `KEY_BACK(158)`，主页 `KEY_HOMEPAGE(172)`。用 root `sendevent <节点>` 可模拟真实物理遥控器按键测试（虚拟 `input keyevent` 的 `device.isVirtual()` 为 true 会被输入追踪忽略）。
+   - **安卓 `SOURCE_*` 陷阱**：`SOURCE_JOYSTICK = 0x1000010`、`SOURCE_GAMEPAD = 0x401` 是复合常量，禁止写 `(src & SOURCE_GAMEPAD) != 0` 判断手柄（会误判其他来源），必须 `(src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD`。
+8. **代码易踩坑备忘**：内层匿名类里 `toast(s)` 不写类名前缀会无限递归调用自身 `toast` 导致 `StackOverflowError`（必须写 `DeskView.this.toast(s)`）；自定义 `handleAction(String action)` 参数名避免叫 `act` 遮蔽成员 `Activity act`；弹窗 `lastHits` 必须在 `onDraw` 末尾同步更新供几何焦点移动和触摸命中共用。
+
 ## 5. 进度汇报与 Git 纪律
 
 - 遵循老仓库《进度汇报制度》：连续工作超过 10 分钟发一条 ≤3 行简短进度；阶段节点（定位完 → 改完 → 构建完 → 验证完）顺手报；同一错误连续失败 2 次或卡在权限/环境问题上，停下来如实汇报现象、已尝试内容和所需协助，不闷头重试。

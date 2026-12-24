@@ -2,7 +2,9 @@
 
 联想拯救者 Y700 四代（TB322FC，Android 15 / ZUXOS，KernelSU root）专属的桌面 App（计划包名 `com.y700.desk`），目标是替代系统默认桌面（HOME / SECONDARY_HOME），在一个干净、可控的环境里实现「主屏桌面 + 外接屏原生桌面 + 外接 App 直出与平板触控回显」。
 
-> **当前状态（2026-12-24）**：仓库初始化与前置研究成果互链阶段，**尚未编写正式代码**。
+> **当前状态（2026-12-24 17:05）**：**v0.1 骨架桌面 App 已落地并真机验证**（包名 `com.y700.desk`，无 Gradle 手写 `build.bat`，构建输出 `BUILD_OK`）。已在本机设为默认桌面（HOME），日常与小米蓝牙语音遥控器全链路实测通过；外接屏当前物理未插线，状态 `1`（镜像）与状态 `2`（外接屏扩展桌面）的代码与热插拔监听已写好，待插线实测微调。详细构建/部署/恢复命令见 [`tools/README.md`](tools/README.md)。
+>
+> 工程结构：单 Activity `MainActivity`（在 display 0 渲染日常桌面，在非 0 显示器渲染扩展桌面），自绘 `DeskView`（深浅双主题、应用抽屉、设置弹窗、长按 OK 应用菜单、三态与有线投屏直控弹窗），同进程 `DeskBus` 按「当前操控屏」转发按键，`ModeController` 管三态状态机/热插拔/默认桌面，`DeskA11yService` 提供零 root 多任务全局动作。
 
 ## 1. 两个项目的关系（密不可分，必读）
 
@@ -39,15 +41,21 @@ y700-desk/
 ├── docs/
 │   ├── upstream-research.md                    # 前置研究成果索引（老仓库本地路径 + GitHub 固定 commit 永久链接 + 借鉴原因）
 │   ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
-│   ├── ui-design-v0.1.md                       # UI v0.1 设计规范（尺寸 token、配色、手柄/遥控器键位与焦点导航规则）
+│       ├── ui-design-v0.1.md                       # UI v0.1.2 设计规范（尺寸 token、配色、手柄/小米遥控器键位与操控转移规则）
 │   └── decisions/
 │       └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
-└── ui/                                         # UI 设计稿与可交互 HTML 原型（尚无安卓工程代码）
-    ├── preview.html                            # 可交互原型（支持键盘与真手柄试玩、深浅色/提示样式切换）
-    ├── render_mockups.py                       # 调用本机 Chrome/Edge 重新生成设计稿 PNG 的辅助脚本
-    └── 01_*.png ~ 10_*.png                     # 日常/抽屉/扩展浅深/纯壁纸/双屏总览/键位图 + 手柄与遥控器的「扩展模式操控转移」对比图（09、10）
+├── build.bat                                   # 无 Gradle 手写构建脚本（JDK17 + build-tools 35.0.0，成功输出 BUILD_OK）
+├── app/
+│   ├── AndroidManifest.xml                     # HOME / SECONDARY_HOME / 无障碍服务声明
+│   └── res/                                    # 图标、字符串与无障碍服务配置 XML
+├── src/com/y700/desk/                          # 纯 Java 源码（MainActivity / DeskView / ModeController / AppRepo / Theme / Store / InputTracker / RootExec / DeskBus / DeskA11yService）
+├── tools/                                      # 一键设为默认桌面 / 恢复联想桌面脚本及说明
+└── ui/                                         # UI v0.1.2 设计稿与可交互 HTML 原型（UI 已定稿，用户确认开始写骨架）
+    ├── preview.html                            # 可交互原型（支持键盘与真手柄试玩）
+    ├── render_mockups.py                       # 调用本机 Chrome/Edge 生成设计稿 PNG 的辅助脚本
+    └── 01_*.png ~ 10_*.png                     # 设计稿高清 PNG（含双屏操控转移对比 09、10）
 ```
-> 当前仍处于 **UI 评审阶段**：只有设计原型和文档，**未写任何安卓桌面 App 代码**，等待用户确认 UI 方向后再落工程代码。
+> **当前阶段**：UI v0.1.2 已获用户确认；v0.1 骨架 App 已开发并真机安装验证，正处于「边用边修」日用迭代阶段。
 
 ## 3. 与老项目快速直达链接
 
