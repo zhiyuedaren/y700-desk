@@ -9,11 +9,20 @@ import android.os.Looper;
 /** 接收 HomeKeyDaemon 的房子键广播：确保目标屏桌面回到主屏顶层（关抽屉/弹窗、复位滚动与焦点）。 */
 public class HomeKeyReceiver extends BroadcastReceiver {
     @Override public void onReceive(final Context context, Intent intent) {
-        if (intent == null || !"com.y700.desk.action.HOME_RESET".equals(intent.getAction())) return;
-        final int displayId = intent.getIntExtra("displayId", 0);
-        runOnMain(new Runnable() {
-            @Override public void run() { resetOrLaunch(context, displayId, 0); }
-        });
+        if (intent == null) return;
+        String action = intent.getAction();
+        if ("com.y700.desk.action.HOME_RESET".equals(action)) {
+            final int displayId = intent.getIntExtra("displayId", 0);
+            runOnMain(new Runnable() {
+                @Override public void run() { resetOrLaunch(context, displayId, 0); }
+            });
+        } else if ("com.y700.desk.action.HANDOFF_CONTROL".equals(action)) {
+            runOnMain(new Runnable() {
+                @Override public void run() {
+                    ModeController.get(context).toggleControlExt(null); // 统一复用 App 控制权切换业务逻辑
+                }
+            });
+        }
     }
 
     private void resetOrLaunch(Context context, int displayId, final int attempt) {

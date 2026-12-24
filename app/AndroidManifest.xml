@@ -54,6 +54,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.y700.desk.action.HOME_RESET" />
+                <action android:name="com.y700.desk.action.HANDOFF_CONTROL" />
             </intent-filter>
         </receiver>
 

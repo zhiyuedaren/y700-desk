@@ -1,30 +1,99 @@
-// 只读旁路 evdev 监听模型源自 y700-extend-cast: probe/src/com/y700/probe/Injector.java（startRemoteHomeMonitor / handleRawRemoteEvent）
-// 改动说明：只读监听遥控器房子键 KEY_HOME(102)/KEY_HOMEPAGE(172)，不 grab、不注入触摸、不碰 injDisp；
-// 自带 mkdir 原子锁防多实例；捕获按下沿后通知 com.y700.desk 在当前输入焦点所在屏回主页。
 package com.y700.desk;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.RectF;
+import android.hardware.input.InputManager;
+import android.os.SystemClock;
+import android.system.Os;
+import android.system.OsConstants;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.Surface;
 
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 独立轻量 root 守护 main 类（用 CLASSPATH=<apk> /system/bin/app_process /system/bin com.y700.desk.HomeKeyDaemon 启动）。
- * 小米蓝牙语音遥控器实体「房子键」内核码是 KEY_HOME(102)（Generic.kl 映射为 KEYCODE_MOVE_HOME 而非系统 HOME），
- * 172(KEY_HOMEPAGE) 一并兼容；系统 HOME 只回内置主屏，所以必须靠守护识别并在目标屏执行回主页。
+ * Y700 Desk 统一输入路由与操控指示守护（root app_process 直接加载 APK 运行）。
+ * 职责：
+ * 1) 独占(EVIOCGRAB)遥控器物理输入节点并统一路由：
+ *    - 房子键 102/172：按下即在该屏（InputDispatcher FocusedDisplayId）回主页，本地消费不注入系统；
+ *    - 菜单键 127：短按松手把标准 KEYCODE_MENU 投给当前操控屏前台窗口（B站/桌面各弹各的菜单）；
+ *      长按(>=520ms)直接消费切控制权（发广播复用 App toggleControlExt），不弹第三方 App 菜单；
+ *    - 方向/OK/返回等导航键：带真实遥控器 deviceId 定向注入当前操控屏（setDisplayId）；
+ *    - 音量/电源：原键值默认路由注入系统，保留系统音量与电源行为，绝不劫持。
+ * 2) 只读监听触摸屏 BTN_TOUCH 感知手指触屏：触屏立即隐藏双屏悬浮图标；再按遥控器任意键恢复。
+ * 3) 用 SurfaceControl 图层在「当前操控权所在屏」右上角画顶层遥控图标（绕开 ZUI App 悬浮窗 AppOp 限制；
+ *    不依赖 WindowSession，不吃触摸不抢焦点，进程退出由 SurfaceFlinger 自动回收）。
  */
 public class HomeKeyDaemon {
     private static final File LOCK_DIR = new File("/data/local/tmp/.y700_desk_home_mon.lock");
     private static final File PID_FILE = new File("/data/local/tmp/.y700_desk_home_mon.pid");
     private static final File STAMP_FILE = new File("/data/local/tmp/.y700_desk_home_mon.stamp");
-    private static final Set<String> activeNodes = new HashSet<>();
-    private static volatile long lastTriggerMs = 0L;
+    private static final File PREFS_XML = new File("/data/user/0/com.y700.desk/shared_prefs/y700desk.xml");
+
+    private static final int EV_SYN = 0, EV_KEY = 1;
+    private static final int KEY_HOME_LINUX = 102, KEY_COMPOSE_LINUX = 127, KEY_HOMEPAGE_LINUX = 172;
+    private static final int BTN_TOUCH = 330;
+    private static final int EVIOCGRAB = 0x40044590;
+    private static final long MENU_LONG_MS = 520L;
+    private static final int BADGE_PX = 112;
+
     private static final Pattern TOP_DISP_RE = Pattern.compile("FocusedDisplayId:\\s*(\\d+)");
+    private static final Pattern CTRL_EXT_RE = Pattern.compile("<boolean name=\"control_ext\" value=\"(true|false)\"");
+
+    private static final Set<String> activeNodes = new HashSet<>();
+    private static final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "hk-timer"); t.setDaemon(true); return t;
+    });
+
+    // 输入状态
+    private static volatile boolean remoteActive = false; // 初始视为触屏态（不显示悬浮图标，按遥控器后激活）
+    private static volatile boolean menuPressed = false;
+    private static volatile boolean menuLongFired = false;
+    private static volatile long menuDownMs = 0L;
+    private static ScheduledFuture<?> menuFuture = null;
+    private static volatile long lastHomeMs = 0L, lastHandoffMs = 0L;
+
+    // Android 注入反射句柄
+    private static Object inputManager;
+    private static Method injectMethod, setDisplayMethod;
+
+    // 悬浮图层状态
+    private static final Map<Integer, BadgeLayer> badges = new HashMap<>();
+    private static Object dgmInstance;
+    private static volatile android.content.Context sysCtx;
+    private static volatile boolean sysCtxErrLogged, sysCtxLoggedOk;
+    private static Method getDisplayInfoMethod;
+
+    static class BadgeLayer {
+        Object surfaceControl;
+        Surface surface;
+        int displayId;
+        boolean shown;
+    }
 
     public static void main(String[] args) {
         if (!LOCK_DIR.mkdir()) {
@@ -35,16 +104,27 @@ public class HomeKeyDaemon {
             FileWriter fw = new FileWriter(PID_FILE);
             fw.write(String.valueOf(android.os.Process.myPid()));
             fw.close();
-            String stamp = (args != null && args.length > 0) ? args[0] : "";
             FileWriter sw = new FileWriter(STAMP_FILE);
-            sw.write(stamp);
+            sw.write(args != null && args.length > 0 ? args[0] : "");
             sw.close();
         } catch (Throwable ignored) { }
+
+        try { android.os.Looper.prepareMainLooper(); } catch (Throwable ignored) { }
+        initReflection();
+        ensureSysCtx();
         System.out.println("HomeKeyDaemon started pid=" + android.os.Process.myPid());
 
-        final Thread scanner = new Thread(new Runnable() {
+        // 周期状态同步：刷新悬浮图标位置与显隐 + 同步真实遥控器 Android deviceId
+        scheduler.scheduleWithFixedDelay(new Runnable() {
             @Override public void run() {
-                while (true) {
+                try { tickBadges(); } catch (Throwable t) { System.out.println("badge tick err " + t); }
+            }
+        }, 300, 250, TimeUnit.MILLISECONDS);
+
+        // 节点扫描器（遥控器节点 grab 独占路由；触摸屏节点只读感知）
+        Thread scanner = new Thread(new Runnable() {
+            @Override public void run() {
+                while (LOCK_DIR.exists()) {
                     try { scanOnce(); } catch (Throwable ignored) { }
                     try { Thread.sleep(2000); } catch (InterruptedException ignored) { }
                 }
@@ -53,70 +133,74 @@ public class HomeKeyDaemon {
         scanner.setDaemon(true);
         scanner.start();
 
-        // 主线程保持驻留；外部删除 lock 目录视为请求停止
-        while (true) {
-            try {
-                Thread.sleep(2000);
-                if (!LOCK_DIR.exists()) {
-                    System.out.println("lock removed, exiting");
-                    return;
-                }
-            } catch (Throwable ignored) { }
+        // 主线程驻留；删除 lock 目录视为请求退出（释放所有 fd 自动解除 grab）
+        while (LOCK_DIR.exists()) {
+            try { Thread.sleep(1500); } catch (Throwable ignored) { }
         }
+        System.out.println("HomeKeyDaemon lock removed, exiting");
+        System.exit(0);
     }
+
+    private static void initReflection() {
+        try {
+            Class<?> imgCls = Class.forName("android.hardware.input.InputManagerGlobal");
+            inputManager = imgCls.getMethod("getInstance").invoke(null);
+            injectMethod = imgCls.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+        } catch (Throwable t) { System.out.println("init IM err " + rootCause(t)); }
+        try {
+            setDisplayMethod = KeyEvent.class.getMethod("setDisplayId", int.class);
+        } catch (Throwable t) { System.out.println("init method err " + t); }
+        try {
+            Class<?> dgmCls = Class.forName("android.hardware.display.DisplayManagerGlobal");
+            Object dgm = dgmCls.getMethod("getInstance").invoke(null);
+            dgmInstance = dgm;
+            getDisplayInfoMethod = dgmCls.getMethod("getDisplayInfo", int.class);
+        } catch (Throwable t) { System.out.println("init DGM err " + rootCause(t)); }
+    }
+
+    private static Throwable rootCause(Throwable t) {
+        Throwable c = t;
+        while (c.getCause() != null) c = c.getCause();
+        return c;
+    }
+
+    // ==================== 输入设备扫描与监听 ====================
 
     private static void scanOnce() {
         File dir = new File("/dev/input");
         File[] fs = dir.listFiles();
         if (fs == null) return;
-        Set<String> nowPresent = new HashSet<>();
-        String extraTestNode = readExtraTestNode();
         for (File f : fs) {
             String name = f.getName();
             if (!name.startsWith("event")) continue;
-            nowPresent.add(name);
             String label = readNodeLabel(name);
-            boolean isTestNode = extraTestNode != null && name.equals(extraTestNode);
-            if (!isRemoteDevice(label) && !isTestNode) continue;
+            boolean remote = isRemoteDevice(label);
+            boolean touch = isTouchScreenDevice(label);
+            if (!remote && !touch) continue;
             final String path = f.getAbsolutePath();
             synchronized (activeNodes) {
-                if (activeNodes.contains(path)) continue;
-                activeNodes.add(path);
+                if (!activeNodes.add(path)) continue;
             }
-            final String labelF = label;
+            final boolean isRemote = remote;
             Thread t = new Thread(new Runnable() {
-                @Override public void run() { monitorNode(path, labelF); }
-            }, "hk-" + name);
+                @Override public void run() { monitorNode(path, isRemote); }
+            }, "hk-node-" + name + (isRemote ? "-rc" : "-ts"));
             t.setDaemon(true);
             t.start();
-            System.out.println("HomeKeyDaemon attached " + path + " name=" + label);
+            System.out.println("HomeKeyDaemon attached " + path + " label=" + label + (isRemote ? " (GRAB remote)" : " (readonly touch)"));
         }
-    }
-
-    private static int readExtraTestKey() {
-        try (FileInputStream in = new FileInputStream("/data/local/tmp/.y700_desk_home_mon_test_key")) {
-            byte[] b = new byte[16];
-            int n = in.read(b);
-            if (n <= 0) return -1;
-            return Integer.parseInt(new String(b, 0, n, "UTF-8").trim());
-        } catch (Throwable t) { return -1; }
-    }
-
-    /** 可选诊断测试节点（仅 root 可写该文件）：用于无实体遥控器时自测 evdev 监听链路，正式使用留空即可。 */
-    private static String readExtraTestNode() {
-        try (FileInputStream in = new FileInputStream("/data/local/tmp/.y700_desk_home_mon_extra_node")) {
-            byte[] b = new byte[64];
-            int n = in.read(b);
-            if (n <= 0) return null;
-            String s = new String(b, 0, n, "UTF-8").trim();
-            return s.matches("event\\d+") ? s : null;
-        } catch (Throwable t) { return null; }
     }
 
     private static boolean isRemoteDevice(String label) {
         if (label == null) return false;
-        String l = label.toLowerCase(java.util.Locale.ROOT);
+        String l = label.toLowerCase(Locale.ROOT);
         return label.contains("遥控") || l.contains("remote");
+    }
+
+    private static boolean isTouchScreenDevice(String label) {
+        if (label == null) return false;
+        String l = label.toLowerCase(Locale.ROOT);
+        return l.contains("touchscreen") || label.contains("触摸屏");
     }
 
     private static String readNodeLabel(String eventName) {
@@ -127,53 +211,218 @@ public class HomeKeyDaemon {
         } catch (Throwable t) { return ""; }
     }
 
-    private static void monitorNode(String path, String label) {
-        final byte[] b = new byte[24];
-        try (FileInputStream in = new FileInputStream(new File(path))) {
+    private static void monitorNode(String path, boolean isRemote) {
+        FileDescriptorHolder holder = new FileDescriptorHolder();
+        try {
+            java.io.FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+            holder.fd = fd;
+            if (isRemote) {
+                try {
+                    // EVIOCGRAB 内核不读第 3 参数，两参 ioctlInt 直接完成独占；close fd 自动释放
+                    Method m = Class.forName("android.system.Os").getMethod("ioctlInt", java.io.FileDescriptor.class, int.class);
+                    int r = (Integer) m.invoke(null, fd, EVIOCGRAB);
+                    System.out.println("EVIOCGRAB " + path + " result=" + r);
+                } catch (Throwable t) {
+                    System.out.println("EVIOCGRAB err (fallback to non-grab? abort node for safety): " + t);
+                    // grab 失败则不继续处理该遥控器，避免双份按键同时进系统
+                    try { Os.close(fd); } catch (Throwable ignored) { }
+                    holder.fd = null;
+                    return;
+                }
+            }
+            final byte[] b = new byte[24];
             while (true) {
                 int off = 0;
                 while (off < 24) {
-                    int n = in.read(b, off, 24 - off);
-                    if (n < 0) throw new java.io.IOException("eof");
+                    int n = Os.read(fd, b, off, 24 - off);
+                    if (n < 0) throw new IOException("eof");
                     off += n;
                 }
                 int type = (b[16] & 0xFF) | ((b[17] & 0xFF) << 8);
                 int code = (b[18] & 0xFF) | ((b[19] & 0xFF) << 8);
                 int value = (b[20] & 0xFF) | ((b[21] & 0xFF) << 8) | ((b[22] & 0xFF) << 16) | (b[23] << 24);
-                if (type == 1 && value == 1 && (code == 102 || code == 172 || (code == readExtraTestKey() && code > 0))) {
-                    onHouseDown(code, path);
+                if (isRemote) onRemoteEvent(code, type, value, holder);
+                else if (type == EV_KEY && code == BTN_TOUCH && value == 1) {
+                    if (remoteActive) {
+                        remoteActive = false;
+                        tickBadges();
+                    }
                 }
             }
         } catch (Throwable t) {
-            System.out.println("HomeKeyDaemon node detached " + path);
+            System.out.println("node detached " + path + " err=" + t);
         } finally {
+            // close 被 grab 的 fd 即自动解除内核独占，遥控器立即恢复系统原生通路
+            if (holder.fd != null) {
+                try { Os.close(holder.fd); } catch (Throwable ignored) { }
+                holder.fd = null;
+            }
             synchronized (activeNodes) { activeNodes.remove(path); }
         }
     }
 
-    private static void onHouseDown(int rawCode, String path) {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - lastTriggerMs < 350L) return; // 同一次按键若同时产生 102/172 只执行一次
-        lastTriggerMs = now;
-        int displayId = resolveFocusedDisplayId();
-        System.out.println("house raw down code=" + rawCode + " node=" + path + " -> target display " + displayId);
-        try {
-            String env = "export PATH=/system/bin:/system_ext/bin:$PATH; ";
-            // 1) 显式组件全屏拉起目标屏桌面（无实例则创建，有实例则提到该屏前台；绝不弹 Resolver）
-            new ProcessBuilder("sh", "-c", env + "/system/bin/am start --display " + displayId
-                    + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN >/dev/null 2>&1")
-                    .start();
-            // 2) 发显式广播给 HomeKeyReceiver 兜底执行 resetToHome（收抽屉/关弹窗/复位滚动与焦点）
-            new ProcessBuilder("sh", "-c", env + "/system/bin/am broadcast"
-                    + " -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HOME_RESET"
-                    + " --ei displayId " + displayId + " >/dev/null 2>&1")
-                    .start();
-        } catch (Throwable t) {
-            System.out.println("HomeKeyDaemon launch err " + t);
+    static class FileDescriptorHolder { java.io.FileDescriptor fd; }
+
+    // ==================== 遥控器按键路由 ====================
+
+    private static synchronized void onRemoteEvent(int rawCode, int type, int value, FileDescriptorHolder holder) {
+        if (type != EV_KEY) return; // 忽略 MSC_SCAN 与 SYN
+
+        // 任意有效按键按下（除长按中连发外）都视为遥控器活跃，恢复显示悬浮图标
+        if (value == 1 && rawCode != KEY_COMPOSE_LINUX && rawCode != KEY_HOME_LINUX && rawCode != KEY_HOMEPAGE_LINUX) {
+            if (!remoteActive) remoteActive = true;
+        }
+
+        // 1) 房子键：本地消费回主页，不注入系统
+        if (rawCode == KEY_HOME_LINUX || rawCode == KEY_HOMEPAGE_LINUX) {
+            if (value == 1) {
+                remoteActive = true;
+                long now = SystemClock.uptimeMillis();
+                if (now - lastHomeMs > 350L) {
+                    lastHomeMs = now;
+                    onHouseDown(rawCode, holder);
+                }
+            }
+            return;
+        }
+
+        // 2) 菜单键：短按透传给操控屏前台 App，长按切控制权
+        if (rawCode == KEY_COMPOSE_LINUX) {
+            if (value == 1) {
+                menuPressed = true;
+                menuLongFired = false;
+                menuDownMs = SystemClock.uptimeMillis();
+                if (menuFuture != null) menuFuture.cancel(false);
+                menuFuture = scheduler.schedule(new Runnable() {
+                    @Override public void run() {
+                        synchronized (HomeKeyDaemon.class) {
+                            if (!menuPressed || menuLongFired) return;
+                            menuLongFired = true;
+                            remoteActive = true;
+                        }
+                        triggerHandoff();
+                        tickBadges();
+                    }
+                }, MENU_LONG_MS, TimeUnit.MILLISECONDS);
+            } else if (value == 0) {
+                boolean wasLong = menuLongFired;
+                menuPressed = false;
+                menuLongFired = false;
+                if (menuFuture != null) { menuFuture.cancel(false); menuFuture = null; }
+                if (!wasLong) {
+                    // 短按松手才补发标准 MENU 到当前操控屏前台（桌面/B站各收标准 KEYCODE_MENU）
+                    long now = SystemClock.uptimeMillis();
+                    injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0, true);
+                    injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0, true);
+                    remoteActive = true;
+                }
+                // 长按后的抬起直接吞掉，TV App 全程收不到任何菜单键，绝不弹它自己的菜单
+            }
+            return;
+        }
+
+        // 3) 其他实体按键：映射 Android keyCode 注入
+        int akc = mapLinuxKey(rawCode);
+        if (akc <= 0) return;
+        boolean globalDefault = (akc == KeyEvent.KEYCODE_VOLUME_UP || akc == KeyEvent.KEYCODE_VOLUME_DOWN
+                || akc == KeyEvent.KEYCODE_POWER || akc == KeyEvent.KEYCODE_MUTE); // 音量/电源/静音不绑定操控屏，走系统默认路由
+
+        long now = SystemClock.uptimeMillis();
+        if (value == 1) {
+            remoteActive = true;
+            injectKey(akc, now, now, KeyEvent.ACTION_DOWN, 0, !globalDefault);
+        } else if (value == 0) {
+            injectKey(akc, now - 80, now, KeyEvent.ACTION_UP, 0, !globalDefault);
+        } else if (value == 2) {
+            // 内核长按连发：转 ACTION_DOWN 并递增 repeatCount（桌面焦点连走与 TV App 长按连发都依赖 ACTION_DOWN）
+            injectKey(akc, now - 400, now, KeyEvent.ACTION_DOWN, 1, !globalDefault);
         }
     }
 
-    /** 取 InputDispatcher 的 FocusedDisplayId（真正接收键盘事件的屏，= 用户正在操作的「该屏」）；取不到默认 0。 */
+    private static int mapLinuxKey(int rawCode) {
+        switch (rawCode) {
+            case 103: return KeyEvent.KEYCODE_DPAD_UP;      // KEY_UP
+            case 108: return KeyEvent.KEYCODE_DPAD_DOWN;    // KEY_DOWN
+            case 105: return KeyEvent.KEYCODE_DPAD_LEFT;    // KEY_LEFT
+            case 106: return KeyEvent.KEYCODE_DPAD_RIGHT;   // KEY_RIGHT
+            case 28:  return KeyEvent.KEYCODE_ENTER;        // KEY_ENTER
+            case 158: return KeyEvent.KEYCODE_BACK;         // KEY_BACK
+            case 115: return KeyEvent.KEYCODE_VOLUME_UP;    // KEY_VOLUMEUP
+            case 114: return KeyEvent.KEYCODE_VOLUME_DOWN;  // KEY_VOLUMEDOWN
+            case 116: return KeyEvent.KEYCODE_POWER;        // KEY_POWER（原样放行）
+            case 113: return KeyEvent.KEYCODE_MUTE;         // KEY_MUTE
+            default:  return -1;
+        }
+    }
+
+    /** 操控权当前目标屏 displayId：control_ext=true 且外屏在线则外屏 displayId，否则内置屏 0。 */
+    private static int resolveControlTargetDisplayId() {
+        if (!readControlExtPref()) return 0;
+        int ext = findExternalDisplayId();
+        return ext > 0 ? ext : 0;
+    }
+
+    private static void injectKey(int keyCode, long downMs, long eventMs, int action, int repeat, boolean setTargetDisplay) {
+        try {
+            int devId = findAndroidRemoteDeviceId();
+            int scancode = 0;
+            KeyEvent ev = new KeyEvent(downMs, eventMs, action, keyCode, repeat, 0, devId, scancode, 0, InputDevice.SOURCE_KEYBOARD);
+            if (setTargetDisplay && setDisplayMethod != null) {
+                setDisplayMethod.invoke(ev, resolveControlTargetDisplayId());
+            }
+            injectMethod.invoke(inputManager, ev, 0);
+        } catch (Throwable t) {
+            System.out.println("injectKey err code=" + keyCode + " " + t);
+        }
+    }
+
+    private static volatile int cachedAndroidDeviceId = -2, lastDevCheckMs = 0;
+
+    private static int findAndroidRemoteDeviceId() {
+        int now = (int) (SystemClock.uptimeMillis() % Integer.MAX_VALUE);
+        if (cachedAndroidDeviceId != -2 && Math.abs(now - lastDevCheckMs) < 3000) return cachedAndroidDeviceId;
+        lastDevCheckMs = now;
+        try {
+            java.lang.reflect.Method mIds = inputManager.getClass().getMethod("getInputDeviceIds");
+            java.lang.reflect.Method mGet = inputManager.getClass().getMethod("getInputDevice", int.class);
+            int[] ids = (int[]) mIds.invoke(inputManager);
+            for (int id : ids) {
+                InputDevice d = (InputDevice) mGet.invoke(inputManager, id);
+                if (d != null && isRemoteDevice(d.getName()) && !d.isVirtual()) {
+                    cachedAndroidDeviceId = id;
+                    return id;
+                }
+            }
+        } catch (Throwable t) {
+            System.out.println("findRemoteDevId err " + t);
+        }
+        cachedAndroidDeviceId = -1;
+        return -1;
+    }
+
+    private static void triggerHandoff() {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHandoffMs < 800L) return;
+        lastHandoffMs = now;
+        System.out.println("menu long-press -> handoff control");
+        execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HANDOFF_CONTROL");
+    }
+
+    private static void onHouseDown(int rawCode, FileDescriptorHolder holder) {
+        int displayId = resolveFocusedDisplayId();
+        System.out.println("house down code=" + rawCode + " -> target display " + displayId);
+        execAsync("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN >/dev/null 2>&1");
+        execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HOME_RESET --ei displayId " + displayId + " >/dev/null 2>&1");
+    }
+
+    private static void execAsync(String cmd) {
+        try {
+            new ProcessBuilder("sh", "-c", "export PATH=/system/bin:/system_ext/bin:$PATH; " + cmd).start();
+        } catch (Throwable t) {
+            System.out.println("execAsync err " + t);
+        }
+    }
+
     private static int resolveFocusedDisplayId() {
         Process p = null;
         try {
@@ -193,5 +442,169 @@ public class HomeKeyDaemon {
         } catch (Throwable ignored) { }
         finally { if (p != null) p.destroyForcibly(); }
         return 0;
+    }
+
+    // ==================== 操控权悬浮图标（SurfaceControl 顶层图层） ====================
+
+    private static boolean readControlExtPref() {
+        try (FileInputStream in = new FileInputStream(PREFS_XML)) {
+            byte[] buf = new byte[8192];
+            int total = 0, n;
+            while (total < buf.length && (n = in.read(buf, total, buf.length - total)) > 0) total += n;
+            String s = new String(buf, 0, total, "UTF-8");
+            Matcher m = CTRL_EXT_RE.matcher(s);
+            return m.find() && "true".equals(m.group(1));
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 动态枚举当前非内置屏 displayId（绝写死 145）。 */
+    private static int findExternalDisplayId() {
+        try {
+            if (sysCtx != null) {
+                android.hardware.display.DisplayManager dm =
+                        (android.hardware.display.DisplayManager) ((android.content.Context) sysCtx).getSystemService(android.content.Context.DISPLAY_SERVICE);
+                if (dm != null) {
+                    android.view.Display[] ds = dm.getDisplays();
+                    for (android.view.Display d : ds) if (d != null && d.getDisplayId() != 0) return d.getDisplayId();
+                }
+            }
+        } catch (Throwable ignored) { }
+        return -1;
+    }
+
+    private static void ensureSysCtx() {
+        if (sysCtx != null) return;
+        try {
+            if (android.os.Looper.myLooper() == null) android.os.Looper.prepare();
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object atObj = at.getMethod("systemMain").invoke(null);
+            sysCtx = (android.content.Context) at.getMethod("getSystemContext").invoke(atObj);
+            System.out.println("sysCtx ready pkg=" + sysCtx.getPackageName());
+        } catch (Throwable t) {
+            if (!sysCtxErrLogged) { sysCtxErrLogged = true; System.out.println("sysCtx init err " + rootCause(t)); }
+        }
+    }
+
+    private static void tickBadges() {
+        ensureSysCtx();
+        if (sysCtx == null) return;
+        int extId = findExternalDisplayId();
+        int targetDisp = (remoteActive && readControlExtPref() && extId > 0) ? extId : 0;
+        boolean showBadge = remoteActive; // 触屏态一律不显示；遥控态显示在 targetDisp 屏
+
+        // 汇总当前应存在的 display（内置 0 + 外接屏）
+        Set<Integer> aliveDisps = new HashSet<>();
+        aliveDisps.add(0);
+        if (extId > 0) aliveDisps.add(extId);
+        synchronized (badges) {
+            // 移除已拔掉的 display 图层
+            java.util.Iterator<Map.Entry<Integer, BadgeLayer>> it = badges.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Integer, BadgeLayer> e = it.next();
+                if (!aliveDisps.contains(e.getKey())) {
+                    try { hideBadge(e.getValue()); } catch (Throwable ignored) { }
+                    try { if (e.getValue().surface != null) e.getValue().surface.release(); } catch (Throwable ignored) { }
+                    it.remove();
+                }
+            }
+            for (Integer dId : aliveDisps) {
+                try {
+                    BadgeLayer b = badges.get(dId);
+                    if (b == null) { b = createBadge(dId); badges.put(dId, b); }
+                    if (showBadge && dId == targetDisp) showBadge(b, dId);
+                    else hideBadge(b);
+                } catch (Throwable t) {
+                    System.out.println("badge render err disp=" + dId + " " + t);
+                }
+            }
+        }
+    }
+
+    private static BadgeLayer createBadge(int displayId) throws Exception {
+        Class<?> bCls = Class.forName("android.view.SurfaceControl$Builder");
+        Object builder = bCls.getConstructor().newInstance();
+        bCls.getMethod("setName", String.class).invoke(builder, "y700_ctrl_badge_" + displayId);
+        bCls.getMethod("setBufferSize", int.class, int.class).invoke(builder, BADGE_PX, BADGE_PX);
+        bCls.getMethod("setFormat", int.class).invoke(builder, PixelFormat.RGBA_8888);
+        bCls.getMethod("setOpaque", boolean.class).invoke(builder, false);
+        Object sc = bCls.getMethod("build").invoke(builder);
+
+        Constructor<Surface> scC = Surface.class.getConstructor(Class.forName("android.view.SurfaceControl"));
+        scC.setAccessible(true);
+        Surface s = scC.newInstance(sc);
+        BadgeLayer b = new BadgeLayer();
+        b.surfaceControl = sc; b.surface = s; b.displayId = displayId;
+
+        // 先画好一帧（透明底 + 纯色蓝圆 + 白线遥控器图标）
+        drawBadgeBitmap(s);
+        return b;
+    }
+
+    private static void drawBadgeBitmap(Surface s) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                Canvas c = s.lockCanvas(null);
+                if (c == null) { Thread.sleep(80); continue; }
+                c.drawColor(0, PorterDuff.Mode.CLEAR);
+                float cx = BADGE_PX / 2f, cy = BADGE_PX / 2f;
+                float k = BADGE_PX / 108f;
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.setColor(0xFF2B6BFF);
+                c.drawCircle(cx, cy, 52f * k, p);
+
+                p.setColor(Color.WHITE);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(5f * k);
+                c.drawRoundRect(new RectF(34f * k, 20f * k, 74f * k, 88f * k), 10f * k, 10f * k, p);
+                c.drawCircle(cx, 45f * k, 13f * k, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, 45f * k, 5f * k, p);
+                c.drawRoundRect(new RectF(44f * k, 70f * k, 64f * k, 75f * k), 2f * k, 2f * k, p);
+                s.unlockCanvasAndPost(c);
+                return;
+            } catch (Throwable t) {
+                try { Thread.sleep(80); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private static void showBadge(BadgeLayer b, int displayId) throws Exception {
+        Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+        Object tx = txCls.getConstructor().newInstance();
+        Class<?> scClass = Class.forName("android.view.SurfaceControl");
+        int layerStack = getLayerStack(displayId);
+        int dispW = getLogicalWidth(displayId);
+        txCls.getMethod("setLayerStack", scClass, int.class).invoke(tx, b.surfaceControl, layerStack);
+        txCls.getMethod("setPosition", scClass, float.class, float.class)
+                .invoke(tx, b.surfaceControl, (float) (dispW - BADGE_PX - 56), 96f);
+        txCls.getMethod("setLayer", scClass, int.class).invoke(tx, b.surfaceControl, 2000000);
+        txCls.getMethod("show", scClass).invoke(tx, b.surfaceControl);
+        txCls.getMethod("apply").invoke(tx);
+        b.shown = true;
+    }
+
+    private static void hideBadge(BadgeLayer b) throws Exception {
+        if (!b.shown) return;
+        Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+        Object tx = txCls.getConstructor().newInstance();
+        txCls.getMethod("hide", Class.forName("android.view.SurfaceControl")).invoke(tx, b.surfaceControl);
+        txCls.getMethod("apply").invoke(tx);
+        b.shown = false;
+    }
+
+    private static int getLayerStack(int displayId) {
+        try {
+            Object info = getDisplayInfoMethod.invoke(dgmInstance, displayId);
+            Field f = info.getClass().getField("layerStack");
+            return f.getInt(info);
+        } catch (Throwable t) { return displayId == 0 ? 0 : displayId; }
+    }
+
+    private static int getLogicalWidth(int displayId) {
+        try {
+            Object info = getDisplayInfoMethod.invoke(dgmInstance, displayId);
+            Field f = info.getClass().getField("logicalWidth");
+            return f.getInt(info);
+        } catch (Throwable t) { return displayId == 0 ? 3040 : 2560; }
     }
 }
