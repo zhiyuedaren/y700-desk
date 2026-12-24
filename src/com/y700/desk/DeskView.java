@@ -40,7 +40,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private static final String[] CATS = {"全部", "影音娱乐", "游戏", "社交", "效率工具"};
     private static final String[] WEEK = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
 
-    private static final int K_GRID = 1, K_HERO = 2, K_DOCK = 3, K_DRAWER = 4, K_CAT = 5, K_MODAL = 6, K_ALLAPPS = 7;
+    private static final int K_GRID = 1, K_HERO = 2, K_DOCK = 3, K_DRAWER = 4, K_CAT = 5, K_MODAL = 6, K_ALLAPPS = 7, K_SETTINGS = 8;
 
     static class Hit {
         final RectF touch;
@@ -78,7 +78,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private static final float FAV_CW = (1520f - 96f - 4 * 20f) / 5f;
     private static final float FAV_COL_STRIDE = FAV_CW + 20f;
     private static final float FAV_VIEW_W = 5 * FAV_COL_STRIDE - 20f;
-    private static final float FAV_GRID_TOP = 324f;
+    private static final float FAV_GRID_TOP = 360f;
     private static final float FAV_GRID_H = 2 * 168f + 14f;
     private static final float TOUCH_SLOP = 14f;
     private static final float BACK_SWIPE_MIN_DX = 110f;
@@ -408,26 +408,34 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     /** 动态宽度 Dock：只画真实 Dock 应用 + 全部应用入口（K_ALLAPPS 独立类型，不与 dock 索引冲突）。 */
     private void drawHomeDock(Canvas c, List<Hit> hits, float dw, float dy0, float dockH) {
         int n = repo.dock.size();
-        float L = 24f, R = 108f, SEP = 34f, padR = 24f;
-        float pitch = Math.min(114f, Math.max(88f, (dw - 96f - L - SEP - R - padR) / Math.max(1, n)));
-        float dockW = n > 0 ? (L + n * pitch + SEP + R + padR) : (L - 4f + 12f + R + padR);
+        float L = 24f, R = 108f, padR = 24f, FP = 114f;
+        // 固定尾区宽度 = 竖线前偏移(18) + 两个固定槽(FP + R) + 右留白(padR)，加上左 L 后常量合计 264
+        float fixedConst = 18f + FP + R + L + padR;
+        float pitch = n > 0 ? Math.min(114f, Math.max(80f, (dw - 96f - fixedConst) / n)) : 114f;
+        float sepOffset = L + n * pitch + 4f;
+        float fix1 = sepOffset + 14f;
+        float fix2 = fix1 + FP;
+        float dockW = fix2 + R + padR;
         float dx0 = (dw - dockW) / 2f;
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.paint(th.glass));
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.stroke(th.glassBorder, 1.5f));
         List<AppRepo.Item> dk = repo.dock;
+        float slotY = dy0 + (dockH - 120f) / 2f + 10f;
         float itemX = dx0 + L;
         for (int i = 0; i < n; i++) {
             AppRepo.Item it = dk.get(i);
-            drawDockItem(c, it.label, it, null, itemX, dy0 + (dockH - 120f) / 2f + 10f, false);
+            drawDockItem(c, it.label, it, null, itemX, slotY, false);
             hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock:" + i, K_DOCK));
             itemX += pitch;
         }
-        // Dock 分隔竖线与「全部应用」固定位始终保留：空 Dock 时也保持「│ 全部应用」结构
-        float sepX = n > 0 ? (itemX + 4f) : (dx0 + L - 4f);
+        // 分隔竖线 + 两个固定位（全部应用、我们自己的桌面设置）始终保留，空 Dock 也完整显示
+        float sepX = dx0 + sepOffset;
         c.drawRect(sepX, dy0 + 34, sepX + 1.5f, dy0 + dockH - 34, Theme.paint(th.glassBorder));
-        itemX = sepX + (n > 0 ? (SEP - 4f) : 12f);
-        drawDockItem(c, "全部应用", null, "allapps", itemX, dy0 + (dockH - 120f) / 2f + 10f, true);
-        hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock_all", K_ALLAPPS));
+        float fix1X = dx0 + fix1, fix2X = dx0 + fix2;
+        drawDockItem(c, "全部应用", null, "allapps", fix1X, slotY, true);
+        hits.add(new Hit(fix1X - 6, dy0 + 4, 108, 112, fix1X, dy0 + 8, 96, 102, "dock_all", K_ALLAPPS));
+        drawDockItem(c, "桌面设置", null, "settings", fix2X, slotY, true);
+        hits.add(new Hit(fix2X - 6, dy0 + 4, 108, 112, fix2X, dy0 + 8, 96, 102, "dock_settings", K_SETTINGS));
         dockDropZone.set(dx0 - 12f, dy0 - 12f, dx0 + dockW + 12f, dy0 + dockH + 12f);
     }
 
@@ -452,8 +460,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         c.drawText("›", ex + ew - 26, ey + 38, Theme.text(22f, th.textFaint, false));
         hits.add(new Hit(ex, ey, ew, eh, ex, ey, ew, eh, "hero", K_HERO));
 
-        c.drawText("常用应用", 48, 303, Theme.text(21f, th.textMain, true));
-        c.drawText(isControlledScreen() ? "方向键移动焦点 · 左右滑翻页 · 长按拖到 Dock" : "左右滑动切换常用应用", 158, 302, Theme.text(14f, th.textFaint, false));
+        c.drawText("常用应用", 48, 339, Theme.text(21f, th.textMain, true));
+        c.drawText(isControlledScreen() ? "方向键移动焦点 · 左右滑翻页 · 长按拖到 Dock" : "左右滑动切换常用应用", 158, 338, Theme.text(14f, th.textFaint, false));
 
         List<AppRepo.Item> favs = getFavsCached();
         setFavScrollPx(favScrollX);
@@ -461,7 +469,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         int totalPages = Math.max(1, (totalCols + 4) / 5);
         if (totalPages > 1) {
             int curPage = Math.min(totalPages - 1, (int) Math.round(favScrollX / FAV_COL_STRIDE) / 5);
-            float dotAreaW = totalPages * 14f + 12f, dotX = dw - 48 - dotAreaW, dotY = 294f;
+            float dotAreaW = totalPages * 14f + 12f, dotX = dw - 48 - dotAreaW, dotY = 330f;
             for (int p = 0; p < totalPages; p++) {
                 if (p == curPage) rr(c, dotX + p * 14f, dotY - 3f, 22f, 6f, 3f, Theme.paint(th.blue));
                 else c.drawCircle(dotX + p * 14f + 4f, dotY, 3.2f, Theme.paint(th.textFaint));
@@ -649,7 +657,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         float ix = x + 20, iy = y + 6;
         if (isAll) {
             rr(c, ix, iy, 56, 56, 16, Theme.paint(th.blueSoft));
-            Theme.drawIcon(c, "allapps", ix + 28, iy + 28, 34, th.blue);
+            Theme.drawIcon(c, customGlyph != null ? customGlyph : "allapps", ix + 28, iy + 28, 34, th.blue);
             drawCenteredText(c, label, x + 48, y + 88, 13.5f, th.blue, true, 94);
         } else {
             drawAppIcon(c, it, ix, iy, 56, 16);
@@ -1537,6 +1545,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 openDrawerFromDock();
                 break;
             }
+            case K_SETTINGS: {
+                openSettings();
+                break;
+            }
             case K_DRAWER: {
                 int idx = Integer.parseInt(h.key.substring(7));
                 if (drawerCache == null || drawerCache.isEmpty()) drawerCache = filterApps();
@@ -1632,7 +1644,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private AppRepo.Item itemForHit(Hit h) {
         try {
-            if (h.kind == K_ALLAPPS) return null;
+            if (h.kind == K_ALLAPPS || h.kind == K_SETTINGS) return null;
             int idx = Integer.parseInt(h.key.substring(h.key.indexOf(':') + 1));
             if (h.kind == K_GRID && idx < getFavsCached().size()) return getFavsCached().get(idx);
             if (h.kind == K_DRAWER) {

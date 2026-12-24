@@ -141,11 +141,14 @@ final class Theme {
         Paint fl = paint(color);
         switch (kind) {
             case "settings":
-                c.drawCircle(25, 25, 7, st);
-                c.drawLine(25, 6, 25, 11, st); c.drawLine(25, 39, 25, 44, st);
-                c.drawLine(6, 25, 11, 25, st); c.drawLine(39, 25, 44, 25, st);
-                c.drawLine(12, 12, 15, 15, st); c.drawLine(35, 35, 38, 38, st);
-                c.drawLine(38, 12, 35, 15, st); c.drawLine(15, 35, 12, 38, st);
+                // 齿圈与 8 个齿牙相接的标准齿轮（内孔留空、齿不悬空）
+                st.setStrokeWidth(5f);
+                st.setStrokeCap(Paint.Cap.BUTT);
+                c.drawCircle(25, 25, 11.5f, st);
+                c.drawLine(25, 4, 25, 15, st); c.drawLine(25, 35, 25, 46, st);
+                c.drawLine(4, 25, 15, 25, st); c.drawLine(35, 25, 46, 25, st);
+                c.drawLine(10.2f, 10.2f, 17.5f, 17.5f, st); c.drawLine(32.5f, 32.5f, 39.8f, 39.8f, st);
+                c.drawLine(39.8f, 10.2f, 32.5f, 17.5f, st); c.drawLine(17.5f, 32.5f, 10.2f, 39.8f, st);
                 break;
             case "allapps":
                 rr(c, 8, 8, 13, 13, 4, fl); rr(c, 29, 8, 13, 13, 4, fl);
