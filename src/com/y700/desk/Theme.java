@@ -173,10 +173,20 @@ final class Theme {
                 c.drawCircle(20, 26, 2, fl); c.drawCircle(30, 26, 2, fl);
                 break;
             case "wifi":
-                st.setStrokeWidth(3f);
-                c.drawArc(8, 8, 42, 34, -45, 90, false, st);
-                c.drawArc(15, 14, 35, 40, -45, 90, false, st);
-                c.drawCircle(25, 37, 2.8f, fl);
+                // Android 角度 0°=正右、90°=正下、270°=正上；225°~315° 才是正向上的 WiFi 扇形
+                st.setStrokeWidth(4.4f);
+                c.drawArc(4, 15, 46, 57, 225, 90, false, st);
+                c.drawArc(11, 22, 39, 50, 225, 90, false, st);
+                c.drawCircle(25, 36, 3.2f, fl);
+                break;
+            case "pin":
+                // 小图钉：顶帽 + 梯形钉头 + 钉尖
+                st.setStrokeWidth(5f);
+                c.drawRoundRect(12, 8, 38, 15, 2.5f, 2.5f, fl);
+                Path pb = new Path();
+                pb.moveTo(17, 15); pb.lineTo(33, 15); pb.lineTo(36, 26); pb.lineTo(14, 26); pb.close();
+                c.drawPath(pb, fl);
+                c.drawLine(25, 26, 25, 42, st);
                 break;
             case "back":
                 st.setStrokeWidth(3.4f);

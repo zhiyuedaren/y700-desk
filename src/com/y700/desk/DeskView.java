@@ -26,9 +26,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
     /** 纯 Java 自绘桌面视图：平板与外接屏共用视觉语言，完整支持手柄与小米遥控器。 */
 final class DeskView extends View implements ModeController.Listener, AppRepo.Listener {
@@ -74,9 +76,14 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private final RectF modalCard = new RectF();
 
     private static final int VISIBLE_ROWS = 6;
-    private static final float ROW_STRIDE = 122f;
-    private static final float GRID_TOP = 122f;
+    private static final float ROW_STRIDE = 126f;
+    private static final float GRID_TOP = 114f;
     private static final float GRID_VIEW_H = VISIBLE_ROWS * ROW_STRIDE;
+    private static final float FAV_CW = (1520f - 96f - 4 * 20f) / 5f;
+    private static final float FAV_COL_STRIDE = FAV_CW + 20f;
+    private static final float FAV_VIEW_W = 5 * FAV_COL_STRIDE - 20f;
+    private static final float FAV_GRID_TOP = 324f;
+    private static final float FAV_GRID_H = 2 * 168f + 14f;
     private static final float TOUCH_SLOP = 14f;
     private static final float BACK_SWIPE_MIN_DX = 110f;
 
@@ -105,6 +112,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private long lastBatQueryMs = 0;
     private List<AppRepo.Item> favCache = new ArrayList<>();
     private long favCacheTime = 0;
+    private float favScrollX = 0f;
+    private final OverScroller favScroller;
 
     private final Runnable touchLongTask = new Runnable() {
         @Override public void run() {
@@ -125,6 +134,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         this.tracker = InputTracker.get(act);
         this.repo = MainActivity.sharedRepo(act);
         this.drawerScroller = new OverScroller(act);
+        this.favScroller = new OverScroller(act);
         // 必须 false：若设为 true，ZUI 在遥控器/手柄按键使窗口退出 touchMode 拿到 View 焦点时，
         // 会给窗口叠加一层约 25% 黑纱（表现为情境提示出现时屏幕灰蒙蒙变暗）。自绘焦点由 Activity 按键分发驱动。
         setFocusable(false);
@@ -150,12 +160,17 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     void cleanup() {
         h.removeCallbacks(touchLongTask);
         removeCallbacks(scrollAnimFrame);
+        removeCallbacks(favAnimFrame);
         drawerScroller.abortAnimation();
+        favScroller.abortAnimation();
     }
 
     void resetToHome() {
         drawerOpen = false;
         resetDrawerScroll();
+        favScroller.abortAnimation();
+        removeCallbacks(favAnimFrame);
+        favScrollX = 0f;
         popup = POP_NONE;
         focusKey = isExternal ? "edock:0" : "grid:0";
         invalidate();
@@ -252,8 +267,11 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         lastHits = new ArrayList<>(hits);
         Hit cur = findHit(hits, focusKey);
         if (cur == null && !hits.isEmpty()) {
-            // 默认落到更安全的焦点
-            cur = hits.get(0);
+            // 默认落到更安全的焦点：优先当前同类网格项（避免焦点因滑动离屏后跳到搜索框或模式卡）
+            int preferKind = drawerOpen ? K_DRAWER : (focusKey != null && focusKey.startsWith("grid:") ? K_GRID : -1);
+            cur = null;
+            for (Hit cand : hits) if (cand.kind == preferKind) { cur = cand; break; }
+            if (cur == null) cur = hits.get(0);
             focusKey = cur.key;
         }
 
@@ -323,18 +341,34 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         c.drawCircle(179, 29, 3.2f, Theme.paint(th.blue));
         c.drawText(modeLabel, 190, 35, Theme.text(13.5f, th.dark ? 0xFF8EC2FF : th.blueStrong, true));
 
-        float rx = dw - 44;
-        c.drawText(tf.format(Calendar.getInstance().getTime()), rx - 46, 35, Theme.text(18f, th.textMain, true));
-        rx -= 92;
-        rr(c, rx - 34, 20, 26, 14, 4, Theme.stroke(th.textSub, 1.8f));
-        rr(c, rx - 31, 23, 20f * batteryPct / 100f, 8, 2, Theme.paint(th.textSub));
-        rr(c, rx - 7, 24, 2.5f, 6, 1, Theme.paint(th.textSub));
-        c.drawText(batteryPct + "%", rx - 70, 35, Theme.text(14f, th.textSub, false));
-        rx -= 112;
-        Theme.drawIcon(c, "wifi", rx, 27, 23, th.textSub);
-        rx -= 34;
-        if (tracker.hasGamepad) { Theme.drawIcon(c, "gamepad", rx, 27, 24, tracker.activeType == InputTracker.GAMEPAD ? th.blue : th.textSub); rx -= 32; }
-        if (tracker.hasRemote) { Theme.drawIcon(c, "remote", rx, 27, 20, tracker.activeType == InputTracker.REMOTE ? th.blue : th.textSub); }
+        // 右上角状态行：统一中心线 cy，时钟右对齐，电量文字与电池图标中心对齐，WiFi 图标清晰可辨
+        float cy = 28.5f;
+        String timeStr = tf.format(Calendar.getInstance().getTime());
+        Paint timeP = Theme.text(19f, th.textMain, true);
+        timeP.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(timeStr, dw - 44, cy + 19f * 0.35f, timeP);
+        float curX = dw - 44 - timeP.measureText(timeStr) - 28f;
+
+        float batW = 30f, batH = 18f, batX = curX - batW;
+        rr(c, batX, cy - batH / 2f, batW, batH, 4.5f, Theme.stroke(th.textSub, 2.2f));
+        rr(c, batX + batW - 0.5f, cy - 4f, 3f, 8f, 1.2f, Theme.paint(th.textSub));
+        float innerW = (batW - 7f) * Math.max(0, Math.min(100, batteryPct)) / 100f;
+        if (innerW > 0.8f) rr(c, batX + 3.5f, cy - 5.5f, innerW, 11f, 2f, Theme.paint(th.textSub));
+        Paint bp = Theme.text(15f, th.textSub, false);
+        bp.setTextAlign(Paint.Align.RIGHT);
+        String bstr = batteryPct + "%";
+        c.drawText(bstr, batX - 10f, cy + 15f * 0.35f, bp);
+        curX = batX - 10f - bp.measureText(bstr) - 22f;
+
+        Theme.drawIcon(c, "wifi", curX - 13.5f, cy, 27, th.textSub);
+        curX -= 27f + 14f;
+        if (tracker.hasGamepad) {
+            Theme.drawIcon(c, "gamepad", curX - 12.5f, cy, 25, tracker.activeType == InputTracker.GAMEPAD ? th.blue : th.textSub);
+            curX -= 25f + 14f;
+        }
+        if (tracker.hasRemote) {
+            Theme.drawIcon(c, "remote", curX - 11f, cy, 22, tracker.activeType == InputTracker.REMOTE ? th.blue : th.textSub);
+        }
 
         Calendar cal = Calendar.getInstance();
         c.drawText(tf.format(cal.getTime()), 48, 170, Theme.text(82f, th.textMain, false));
@@ -352,26 +386,52 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         hits.add(new Hit(ex, ey, ew, eh, ex, ey, ew, eh, "hero", K_HERO));
 
         c.drawText("常用应用", 48, 303, Theme.text(21f, th.textMain, true));
-        c.drawText(isControlledScreen() ? "方向键移动焦点" : "手柄操控在外屏", 158, 302, Theme.text(14f, th.textFaint, false));
-        drawChipLabel(c, "常用", dw - 48 - 164, 274, true);
-        drawChipLabel(c, "最近使用", dw - 48 - 100, 274, false);
+        c.drawText(isControlledScreen() ? "方向键移动焦点 · 左右滑翻页" : "左右滑动切换常用应用", 158, 302, Theme.text(14f, th.textFaint, false));
 
         List<AppRepo.Item> favs = getFavsCached();
-        float gx = 48, gy = 324, cw = (dw - 96 - 4 * 20) / 5f, ch = 168;
-        for (int i = 0; i < 10; i++) {
-            int col = i % 5, row = i / 5;
-            float x = gx + col * (cw + 20), y = gy + row * (ch + 14);
-            AppRepo.Item it = i < favs.size() ? favs.get(i) : null;
-            float icx = x + cw / 2f;
-            if (it != null) {
+        setFavScrollPx(favScrollX);
+        int totalCols = favTotalCols(favs.size());
+        int totalPages = Math.max(1, (totalCols + 4) / 5);
+        if (totalPages > 1) {
+            int curPage = Math.min(totalPages - 1, (int) Math.round(favScrollX / FAV_COL_STRIDE) / 5);
+            float dotAreaW = totalPages * 14f + 12f, dotX = dw - 48 - dotAreaW, dotY = 294f;
+            for (int p = 0; p < totalPages; p++) {
+                if (p == curPage) rr(c, dotX + p * 14f, dotY - 3f, 22f, 6f, 3f, Theme.paint(th.blue));
+                else c.drawCircle(dotX + p * 14f + 4f, dotY, 3.2f, Theme.paint(th.textFaint));
+            }
+        }
+
+        // 常用应用横向连续像素滑动：按列成对排列（idx = col*2 + row），滑动时每列 2 个图标连续推进无分页跳变
+        float gx = 48, gy = FAV_GRID_TOP, cw = FAV_CW, ch = 168;
+        c.save();
+        c.clipRect(gx, gy - 8f, gx + FAV_VIEW_W, gy + FAV_GRID_H + 8f);
+        int firstVisCol = (int) Math.floor(favScrollX / FAV_COL_STRIDE);
+        float xOff = favScrollX - firstVisCol * FAV_COL_STRIDE;
+        for (int vc = 0; vc < totalCols - firstVisCol; vc++) {
+            float x = gx + vc * FAV_COL_STRIDE - xOff;
+            if (x > gx + FAV_VIEW_W) break;
+            int col = firstVisCol + vc;
+            for (int row = 0; row < 2; row++) {
+                int idx = col * 2 + row;
+                if (col >= 5 && idx >= favs.size()) continue;
+                if (col < 5 && idx >= favs.size()) {
+                    // 首页默认空位占位框（与原样式一致）
+                    float pcx2 = x + cw / 2f, pcy2 = gy + row * (ch + 14);
+                    rr(c, pcx2 - 43, pcy2 + 12, 86, 86, 23, Theme.paint(th.blueSoft));
+                    drawCenteredText(c, "空", pcx2, pcy2 + 140, 18, th.textFaint, false, cw - 16);
+                    continue;
+                }
+                AppRepo.Item it = favs.get(idx);
+                float y = gy + row * (ch + 14), icx = x + cw / 2f;
                 drawAppIcon(c, it, icx - 43, y + 12, 86, 23);
                 drawCenteredText(c, it.label, icx, y + 140, 18, th.textMain, false, cw - 16);
-            } else {
-                rr(c, icx - 43, y + 12, 86, 86, 23, Theme.paint(th.blueSoft));
-                drawCenteredText(c, "空", icx, y + 140, 18, th.textFaint, false, cw - 16);
+                float hl = Math.max(x, gx), hr = Math.min(x + cw, gx + FAV_VIEW_W);
+                if (hr - hl > cw * 0.4f) {
+                    hits.add(new Hit(hl, y, hr - hl, ch, icx - 78, y, 156, ch - 4, "grid:" + idx, K_GRID));
+                }
             }
-            hits.add(new Hit(x, y, cw, ch, icx - 78, y, 156, ch - 4, "grid:" + i, K_GRID));
         }
+        c.restore();
 
         float dockW = 622, dockH = 120, dx0 = (dw - dockW) / 2f, dy0 = 806;
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.paint(th.glass));
@@ -397,12 +457,47 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         return mc.extDisplayId() >= 0 ? ("已连接 · " + s) : "未连接 · 点按设置有线投屏";
     }
 
-    private void drawChipLabel(Canvas c, String label, float x, float y, boolean active) {
-        Paint p = Theme.text(14f, active ? th.blueStrong : th.textSub, false);
-        float w = p.measureText(label) + 32f;
-        rr(c, x, y, w, 30, 15, Theme.paint(active ? th.blueSoft : th.glass));
-        c.drawText(label, x + 16, y + 20, p);
+    private int favTotalCols(int favCount) {
+        return Math.max(5, (favCount + 1) / 2);
     }
+
+    private float favMaxScrollX() {
+        float contentW = (favTotalCols(getFavsCached().size()) - 1) * FAV_COL_STRIDE + FAV_CW;
+        return Math.max(0f, contentW - FAV_VIEW_W);
+    }
+
+    private void setFavScrollPx(float v) {
+        float max = favMaxScrollX();
+        if (v < 0) v = 0;
+        if (v > max) v = max;
+        favScrollX = v;
+    }
+
+    private void animateFavScrollTo(float target) {
+        float t = Math.max(0f, Math.min(favMaxScrollX(), target));
+        removeCallbacks(favAnimFrame);
+        favScroller.startScroll((int) favScrollX, 0, (int) (t - favScrollX), 0, 260);
+        postOnAnimation(favAnimFrame);
+    }
+
+    private void ensureFavColVisible(int col) {
+        float colLeft = col * FAV_COL_STRIDE, colRight = colLeft + FAV_CW;
+        if (favScrollX > colLeft) animateFavScrollTo(colLeft);
+        else if (favScrollX + FAV_VIEW_W < colRight) animateFavScrollTo(colRight - FAV_VIEW_W);
+    }
+
+    private final Runnable favAnimFrame = new Runnable() {
+        @Override public void run() {
+            if (favScroller.computeScrollOffset()) {
+                setFavScrollPx(favScroller.getCurrX());
+                postInvalidateOnAnimation();
+                postOnAnimation(this);
+            } else {
+                setFavScrollPx(favScrollX);
+                invalidate();
+            }
+        }
+    };
 
     private void drawDockItem(Canvas c, String label, AppRepo.Item it, String customGlyph, float x, float y, boolean isAll) {
         float ix = x + 20, iy = y + 6;
@@ -543,11 +638,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
         drawerCache = filterApps();
         setDrawerScrollPx(drawerScroll);
+        Set<String> favPkgs = new HashSet<>();
+        for (AppRepo.Item f : getFavsCached()) favPkgs.add(f.pkg);
 
-        // 像素级连续滚动：6 行×8 列紧凑铺满可视区，首行偏移支持半行丝滑过渡
+        // 像素级连续滚动：6 行×8 列紧凑铺满可视区，大图标 + 置顶小钉角标
         float gx = 48, cw = (dw - 96 - 7 * 14) / 8f;
         c.save();
-        c.clipRect(0, GRID_TOP, dw, GRID_TOP + GRID_VIEW_H);
+        c.clipRect(0, GRID_TOP - 4f, dw, GRID_TOP + GRID_VIEW_H);
         int firstVisRow = (int) Math.floor(drawerScroll / ROW_STRIDE);
         float yOff = drawerScroll - firstVisRow * ROW_STRIDE;
         for (int r = 0; r <= VISIBLE_ROWS; r++) {
@@ -559,8 +656,14 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 if (y > GRID_TOP + GRID_VIEW_H) break;
                 AppRepo.Item it = drawerCache.get(globalIdx);
                 float x = gx + col * (cw + 14);
-                drawAppIcon(c, it, x + cw / 2 - 28, y + 6, 56, 16);
-                drawCenteredText(c, it.label, x + cw / 2, y + 92, 14.5f, th.textMain, false, cw - 4);
+                drawAppIcon(c, it, x + cw / 2 - 34, y + 4, 68, 18);
+                drawCenteredText(c, it.label, x + cw / 2, y + 102, 15f, th.textMain, false, cw - 4);
+                if (favPkgs.contains(it.pkg)) {
+                    float pcx = x + cw / 2f + 31f, pcy = y + 12f;
+                    c.drawCircle(pcx, pcy, 11.5f, Theme.paint(th.blue));
+                    c.drawCircle(pcx, pcy, 11.5f, Theme.stroke(Color.WHITE, 1.8f));
+                    Theme.drawIcon(c, "pin", pcx, pcy, 15f, Color.WHITE);
+                }
                 float ht = Math.max(y, GRID_TOP), hb = Math.min(y + ROW_STRIDE - 4, GRID_TOP + GRID_VIEW_H);
                 if (hb > ht + 12) {
                     hits.add(new Hit(x, ht, cw, hb - ht, x + 4, y, cw - 8, ROW_STRIDE - 8, "drawer:" + globalIdx, K_DRAWER));
@@ -1120,6 +1223,26 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private void moveFocus(String dir) {
         if (!isControlledScreen() && popup == POP_NONE) return;
 
+        if (!isExternal && popup == POP_NONE && focusKey.startsWith("grid:")) {
+            List<AppRepo.Item> fl = getFavsCached();
+            int idx = Integer.parseInt(focusKey.substring(5));
+            if ("right".equals(dir) && idx + 2 < fl.size()) {
+                focusKey = "grid:" + (idx + 2);
+                ensureFavColVisible((idx + 2) / 2);
+                tracker.touchMode = false; invalidate(); return;
+            } else if ("left".equals(dir) && idx - 2 >= 0) {
+                focusKey = "grid:" + (idx - 2);
+                ensureFavColVisible((idx - 2) / 2);
+                tracker.touchMode = false; invalidate(); return;
+            } else if ("up".equals(dir) && idx % 2 == 1) {
+                focusKey = "grid:" + (idx - 1);
+                tracker.touchMode = false; invalidate(); return;
+            } else if ("down".equals(dir) && idx % 2 == 0 && idx + 1 < fl.size()) {
+                focusKey = "grid:" + (idx + 1);
+                tracker.touchMode = false; invalidate(); return;
+            }
+        }
+
         if (drawerOpen && popup == POP_NONE && focusKey.startsWith("drawer:")) {
             int idx = Integer.parseInt(focusKey.substring(7));
             int row = idx / 8;
@@ -1322,7 +1445,9 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
             removeCallbacks(scrollAnimFrame);
+            removeCallbacks(favAnimFrame);
             drawerScroller.abortAnimation();
+            favScroller.abortAnimation();
             downX = x; downY = y; lastTouchX = x; lastTouchY = y;
             touchAxis = 0; touchMoved = false; longTouchFired = false;
             downHit = findHitAt(x, y);
@@ -1350,12 +1475,23 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 } else if (canBackSwipe && dx < -TOUCH_SLOP && -dx > Math.abs(dy) * 1.2f) {
                     touchAxis = 2;
                     h.removeCallbacks(touchLongTask);
+                } else if (!drawerOpen && popup == POP_NONE && !isExternal
+                        && Math.abs(dx) > TOUCH_SLOP && Math.abs(dx) > Math.abs(dy)) {
+                    // 首页常用应用左右横向滑动（与纵向手势、右左返回互斥分流）
+                    touchAxis = 3;
+                    lastTouchX = x;
+                    h.removeCallbacks(touchLongTask);
                 }
             }
             if (touchAxis == 1 && inDrawer) {
                 float stepY = y - lastTouchY;
                 lastTouchY = y;
                 setDrawerScrollPx(drawerScroll - stepY);
+                invalidate();
+            } else if (touchAxis == 3 && !drawerOpen && popup == POP_NONE) {
+                float stepX = x - lastTouchX;
+                lastTouchX = x;
+                setFavScrollPx(favScrollX - stepX);
                 invalidate();
             }
             return true;
@@ -1394,6 +1530,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                     Log.i(TAG, "swipe right-to-left back dx=" + (int) backDist + " vx=" + (int) vxD);
                     handleAction("back");
                 }
+            } else if (touchAxis == 3 && !drawerOpen && popup == POP_NONE) {
+                if (Math.abs(vxD) > 120f && favMaxScrollX() > 0f) {
+                    removeCallbacks(favAnimFrame);
+                    favScroller.fling((int) favScrollX, 0, (int) (-vxD), 0, 0, (int) favMaxScrollX(), 0, 0);
+                    postOnAnimation(favAnimFrame);
+                }
+                Log.i(TAG, "home favs h-fling vx=" + (int) vxD + " scrollX=" + (int) favScrollX);
             }
             touchAxis = 0;
             return true;
