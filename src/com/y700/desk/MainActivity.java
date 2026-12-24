@@ -116,23 +116,34 @@ public class MainActivity extends Activity {
     void applyImmersive() {
         try {
             Window w = getWindow();
+            boolean ext = (currentDisplayId() != Display.DEFAULT_DISPLAY);
             if (Build.VERSION.SDK_INT >= 30) {
-                // 用 WindowInsetsController 真正收起顶部状态栏，避免与桌面右上角电量/时间重叠；
-                // 顶部下滑仍可呼出临时状态栏；不改动系统 navigation_mode 等手势导航设置。
+                // 主屏只收顶部状态栏（不动用户手势导航与底部区域）；
+                // 外接屏桌面必须同时申请隐藏 navigationBars：联想在 zui_taskbar_immersive_switch=1 下
+                // 只有当前外屏前台焦点窗口主动请求隐藏导航栏时才会收起 ZUI 的 Taskbar_dp 白条。
                 w.getDecorView().setSystemUiVisibility(0);
                 w.setStatusBarColor(0x00000000);
                 w.setDecorFitsSystemWindows(false);
                 android.view.WindowInsetsController ic = w.getInsetsController();
                 if (ic != null) {
                     ic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                    ic.hide(android.view.WindowInsets.Type.statusBars());
+                    ic.hide(ext
+                            ? (android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars())
+                            : android.view.WindowInsets.Type.statusBars());
                 }
             } else {
                 w.getDecorView().setSystemUiVisibility(
-                        View_S_STABLE | View_S_LAYOUT_FULL | View_S_LAYOUT_HIDE_NAV
-                                | View_S_FULLSCREEN | View_S_HIDE_NAV | View_S_IMMERSIVE);
+                        ext ? (View_S_STABLE | View_S_LAYOUT_FULL | View_S_LAYOUT_HIDE_NAV
+                                | View_S_FULLSCREEN | View_S_HIDE_NAV | View_S_IMMERSIVE)
+                            : (View_S_STABLE | View_S_LAYOUT_FULL | View_S_LAYOUT_HIDE_NAV | View_S_FULLSCREEN | View_S_IMMERSIVE));
             }
         } catch (Throwable ignored) { }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // 外屏窗口重新拿到焦点（如从其他 App 切回桌面）时重新请求隐藏导航栏，确保 ZUI Taskbar_dp 不残留
+        if (hasFocus) applyImmersive();
     }
 
     // 常量避免不同编译器内联兼容问题（值与 Android View 常量一致）
