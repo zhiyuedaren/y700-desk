@@ -23,3 +23,6 @@ tmp_*
 # 系统文件
 .DS_Store
 Thumbs.db
+
+# WorkBuddy 预览元数据
+*.miora
