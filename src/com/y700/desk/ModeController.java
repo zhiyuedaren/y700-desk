@@ -302,47 +302,92 @@ final class ModeController {
     void launchSecondaryDesk(final Activity fromActivity) {
         final int extId = extDisplayId();
         if (extId < 0) return;
-        main.post(new Runnable() {
+        // 严禁 Java setLaunchBounds：非空 launchBounds 会被 ActivityOptions 推导成 WINDOWING_MODE_FREEFORM，
+        // 再叠 MULTIPLE_TASK 新建 freeform 小窗，产生 52px captionBar 把扩展桌面整体下移且吃不满全屏。
+        io.execute(new Runnable() {
             @Override public void run() {
-                Activity base = fromActivity != null ? fromActivity : DeskBus.mainActivity();
-                boolean launched = false;
-                if (base != null && !base.isFinishing()) {
-                    try {
-                        Intent it = new Intent(base, MainActivity.class);
-                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-                        Display d = extDisplay();
-                        int w = 2560, h = 1440;
-                        if (d != null) {
-                            android.graphics.Point sz = new android.graphics.Point();
-                            d.getRealSize(sz);
-                            if (sz.x > 0 && sz.y > 0) { w = sz.x; h = sz.y; }
-                        }
-                        ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(extId).setLaunchBounds(new Rect(0, 0, w, h));
-                        base.startActivity(it, opt.toBundle());
-                        launched = true;
-                    } catch (Throwable ignored) { }
-                }
-                if (!launched) {
-                    RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity", 6000);
-                }
-            }
-        });
-        // 1.5 秒后校验是否落在外接屏，必要时用 root 兜底拉起并 resize 铺满
-        main.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (Store.outputState(app) != ST_EXTEND) return;
-                int curExt = extDisplayId();
-                if (curExt < 0) return;
-                if (!DeskBus.hasSecondaryOn(curExt)) {
-                    io.execute(new Runnable() {
-                        @Override public void run() {
-                            RootExec.run("/system/bin/am start --display " + curExt + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity", 6000);
-                            resizeOwnTasksOnExt(curExt);
-                        }
+                RootExec.Result probe = RootExec.run("echo ok", 1500);
+                if (probe.ok) {
+                    RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity", 8000);
+                } else {
+                    main.post(new Runnable() {
+                        @Override public void run() { javaLaunchSecondaryNoBounds(extId, fromActivity); }
                     });
                 }
             }
-        }, 1500);
+        });
+        main.postDelayed(new Runnable() {
+            @Override public void run() { ensureExtDesktopFullscreenAsync(); }
+        }, 1300);
+    }
+
+    private void javaLaunchSecondaryNoBounds(int extId, Activity fromActivity) {
+        try {
+            Activity base = fromActivity != null ? fromActivity : DeskBus.mainActivity();
+            if (base == null || base.isFinishing()) return;
+            Intent it = new Intent(base, MainActivity.class);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(extId);
+            base.startActivity(it, opt.toBundle());
+        } catch (Throwable ignored) { }
+    }
+
+    private volatile long lastExtFsFixMs = 0;
+
+    private boolean isWindowFillsScreen(Activity act) {
+        try {
+            Rect cur = act.getWindowManager().getCurrentWindowMetrics().getBounds();
+            Rect max = act.getWindowManager().getMaximumWindowMetrics().getBounds();
+            return cur.width() > 0 && cur.equals(max);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /** 仅在外屏桌面回到前台时调用：公开 WindowMetrics API 对比当前与最大窗口区域；非全屏时延迟 900ms 二次确认才修复，不误伤过渡态。 */
+    void ensureExtDesktopFullscreenAsync() {
+        final int extId = extDisplayId();
+        if (extId <= 0) return;
+        final MainActivity sub = DeskBus.activityOn(extId);
+        if (sub == null || sub.isFinishing() || !sub.isTaskVisibleForFsCheck()) return;
+        if (isWindowFillsScreen(sub)) return;
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                MainActivity s2 = DeskBus.activityOn(extId);
+                if (s2 == null || s2.isFinishing() || !s2.isTaskVisibleForFsCheck()) return;
+                if (isWindowFillsScreen(s2)) return;
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastExtFsFixMs < 8000) return;
+                lastExtFsFixMs = now;
+                performExtFullscreenFix(extId);
+            }
+        }, 900);
+    }
+
+    private void performExtFullscreenFix(final int extId) {
+        io.execute(new Runnable() {
+            @Override public void run() {
+                RootExec.Result probe = RootExec.run("echo ok", 1500);
+                if (!probe.ok) {
+                    main.post(new Runnable() { @Override public void run() {
+                        javaLaunchSecondaryNoBounds(extId, DeskBus.mainActivity());
+                        main.postDelayed(new Runnable() { @Override public void run() {
+                            MainActivity s3 = DeskBus.activityOn(extId);
+                            if (s3 != null && s3.isTaskVisibleForFsCheck() && !isWindowFillsScreen(s3)) {
+                                android.widget.Toast.makeText(app, "外屏桌面未铺满全屏，给本 App 授 root 可自动纠正窗口模式", android.widget.Toast.LENGTH_LONG).show();
+                            }
+                        } }, 2000);
+                    } });
+                    return;
+                }
+                android.util.Log.w("Y700Desk", "ext desk not fullscreen, rebuilding with --windowingMode 1 on display " + extId);
+                String cmd = "am force-stop com.y700.desk; sleep 0.6; "
+                        + "am start --display 0 --windowingMode 1 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; "
+                        + "sleep 0.5; "
+                        + "am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity >/dev/null";
+                RootExec.run(cmd, 12000);
+            }
+        });
     }
 
     private void resizeOwnTasksOnExt(int extId) {

@@ -140,10 +140,21 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
+    private volatile boolean resumedForFs = false;
+    private final Runnable extFsCheckRunnable = new Runnable() {
+        @Override public void run() { mc.ensureExtDesktopFullscreenAsync(); }
+    };
+    boolean isTaskVisibleForFsCheck() { return resumedForFs && hasWindowFocus() && !isFinishing(); }
+    private void scheduleExtFsCheck() {
+        if (displayId == Display.DEFAULT_DISPLAY) return;
+        h.removeCallbacks(extFsCheckRunnable);
+        h.postDelayed(extFsCheckRunnable, 900);
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         // 外屏窗口重新拿到焦点（如从其他 App 切回桌面）时重新请求隐藏导航栏，确保 ZUI Taskbar_dp 不残留
-        if (hasFocus) applyImmersive();
+        if (hasFocus) { applyImmersive(); scheduleExtFsCheck(); }
     }
 
     // 常量避免不同编译器内联兼容问题（值与 Android View 常量一致）
@@ -164,6 +175,8 @@ public class MainActivity extends Activity {
         h.removeCallbacks(clockTick);
         h.post(clockTick);
         Log.i(TAG, "onResume displayId=" + displayId);
+        resumedForFs = true;
+        scheduleExtFsCheck();
     }
 
     private final Runnable clockTick = new Runnable() {
@@ -175,6 +188,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
+        resumedForFs = false;
+        h.removeCallbacks(extFsCheckRunnable);
         h.removeCallbacks(clockTick);
     }
 
