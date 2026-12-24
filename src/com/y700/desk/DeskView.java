@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** 纯 Java 自绘桌面视图：平板与外接屏共用视觉语言，完整支持手柄与小米遥控器。 */
+    /** 纯 Java 自绘桌面视图：平板与外接屏共用视觉语言，完整支持手柄与小米遥控器。 */
 final class DeskView extends View implements ModeController.Listener, AppRepo.Listener {
     private static final String TAG = "Y700DeskView";
 
@@ -125,7 +125,9 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         this.tracker = InputTracker.get(act);
         this.repo = MainActivity.sharedRepo(act);
         this.drawerScroller = new OverScroller(act);
-        setFocusable(true);
+        // 必须 false：若设为 true，ZUI 在遥控器/手柄按键使窗口退出 touchMode 拿到 View 焦点时，
+        // 会给窗口叠加一层约 25% 黑纱（表现为情境提示出现时屏幕灰蒙蒙变暗）。自绘焦点由 Activity 按键分发驱动。
+        setFocusable(false);
         setFocusableInTouchMode(false);
         refreshTheme();
         focusKey = isExternal ? "edock:0" : "grid:0";
