@@ -16,14 +16,14 @@ BROWSERS = [
 ]
 
 TARGETS = [
-    ("01_daily_light.png", "mode=daily&theme=light&hint=bar&focusZone=grid&focusIdx=1", (1520, 952)),
-    ("02_daily_dark.png", "mode=daily&theme=dark&hint=bar&focusZone=grid&focusIdx=1", (1520, 952)),
-    ("03_allapps_light.png", "mode=daily&theme=light&hint=bar&drawer=1", (1520, 952)),
-    ("04_extend_light.png", "mode=extend&theme=light&hint=bar", (1920, 1080)),
-    ("05_extend_dark.png", "mode=extend&theme=dark&hint=bar", (1920, 1080)),
-    ("06_extend_light_dock.png", "mode=extend&theme=light&hint=bar&extDock=1", (1920, 1080)),
-    ("07_overview_screens.png", "mode=overview&theme=light&hint=bar", (1920, 1240)),
-    ("08_daily_pins_compare.png", "mode=daily&theme=light&hint=pins&focusZone=grid&focusIdx=6", (1520, 952)),
+    ("01_daily_light.png", "mode=daily&theme=light&device=gamepad&focusZone=grid&focusIdx=1", (1520, 952)),
+    ("02_daily_dark.png", "mode=daily&theme=dark&device=gamepad&focusZone=grid&focusIdx=1", (1520, 952)),
+    ("03_allapps_light.png", "mode=daily&theme=light&device=remote&drawer=1", (1520, 952)),
+    ("04_extend_light.png", "mode=extend&theme=light&device=gamepad&focusZone=extdock&focusIdx=0", (1920, 1080)),
+    ("05_extend_dark.png", "mode=extend&theme=dark&device=gamepad&focusZone=extdock&focusIdx=0", (1920, 1080)),
+    ("06_extend_wallpaper_only.png", "mode=extend&theme=light&device=none&extDock=0", (1920, 1080)),
+    ("07_overview_screens.png", "mode=overview&theme=light&device=gamepad", (1920, 1240)),
+    ("08_remote_and_gamepad_keys.png", "mode=remap&theme=light&device=gamepad", (1920, 1340)),
 ]
 
 

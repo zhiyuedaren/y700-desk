@@ -3,319 +3,165 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Y700 Desk · UI 设计原型预览 v0.1</title>
+<title>Y700 Desk · UI 设计原型预览 v0.1.1</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
-  :root {
-    --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  }
-  body {
-    font-family: var(--font);
-    background: #1a2234;
-    color: #eef3fc;
-    overflow: hidden;
-    user-select: none;
-  }
+  :root { --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  body { font-family: var(--font); background: #1a2234; color: #eef3fc; overflow: hidden; user-select: none; }
   body.capture { background: transparent; }
   body.capture .toolbar { display: none !important; }
-  body.capture #stage { margin: 0; }
+  body.capture #stage { margin: 0; width: auto; height: auto; }
 
-  /* 预览控制栏（仅浏览器打开时可见） */
   .toolbar {
-    position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
-    z-index: 1000; display: flex; align-items: center; gap: 10px;
-    background: rgba(18, 26, 44, 0.92); backdrop-filter: blur(12px);
-    padding: 10px 16px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.12);
-    box-shadow: 0 10px 30px rgba(0,0,0,0.35); font-size: 13px; white-space: nowrap;
+    position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 1000;
+    display: flex; align-items: center; gap: 8px; background: rgba(18, 26, 44, 0.94);
+    backdrop-filter: blur(12px); padding: 9px 14px; border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    font-size: 12.5px; white-space: nowrap;
   }
-  .toolbar .grp { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
-  .toolbar button {
-    border: none; background: transparent; color: #c6d4ec; font-family: var(--font);
-    font-size: 12.5px; padding: 6px 11px; border-radius: 8px; cursor: pointer;
-  }
+  .toolbar .grp { display: flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
+  .toolbar button { border: none; background: transparent; color: #c6d4ec; font-family: var(--font); font-size: 12px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
   .toolbar button.active { background: #3b82ff; color: #fff; font-weight: 500; }
   .toolbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.14); }
-  .toolbar .gstat { font-size: 12px; color: #8fb8ff; min-width: 90px; }
+  .toolbar .gstat { font-size: 11.5px; color: #8fb8ff; }
 
-  #stage { margin-top: 76px; display: flex; align-items: center; justify-content: center; width: 100vw; height: calc(100vh - 76px); }
-  body.capture #stage { width: auto; height: auto; }
+  #stage { margin-top: 68px; display: flex; align-items: center; justify-content: center; width: 100vw; height: calc(100vh - 68px); }
 
-  /* 主题变量 */
-  .screen {
-    position: relative; overflow: hidden; font-family: var(--font);
-    --blue: #2b6bff;
-    --blue-strong: #1f56e0;
-    --blue-soft: rgba(43, 107, 255, 0.12);
-    --blue-glow: rgba(43, 107, 255, 0.28);
-  }
+  .screen { position: relative; overflow: hidden; font-family: var(--font); --blue: #2b6bff; --blue-strong: #1f56e0; --blue-soft: rgba(43,107,255,0.12); --blue-glow: rgba(43,107,255,0.28); }
   .screen.light {
-    --text-main: #17253f;
-    --text-sub: #637292;
-    --text-faint: #94a2bf;
-    --glass: rgba(255, 255, 255, 0.72);
-    --glass-strong: rgba(255, 255, 255, 0.90);
-    --glass-border: rgba(43, 107, 255, 0.13);
-    --card-hover: rgba(255, 255, 255, 0.85);
-    --focus-bg: rgba(255, 255, 255, 0.92);
-    --hint-bg: rgba(255, 255, 255, 0.82);
-    --key-badge-bg: #2b6bff;
-    --key-badge-fg: #ffffff;
+    --text-main: #17253f; --text-sub: #637292; --text-faint: #94a2bf;
+    --glass: rgba(255,255,255,0.72); --glass-strong: rgba(255,255,255,0.90);
+    --glass-border: rgba(43,107,255,0.13); --focus-bg: rgba(255,255,255,0.92);
+    --hint-bg: rgba(255,255,255,0.86); --key-badge-bg: #2b6bff; --key-badge-fg: #ffffff;
   }
   .screen.dark {
-    --blue: #5ea2ff;
-    --blue-strong: #3b86ff;
-    --blue-soft: rgba(94, 162, 255, 0.15);
-    --blue-glow: rgba(94, 162, 255, 0.35);
-    --text-main: #edf4ff;
-    --text-sub: #9bb2d6;
-    --text-faint: #6f89b2;
-    --glass: rgba(22, 39, 68, 0.62);
-    --glass-strong: rgba(24, 43, 76, 0.88);
-    --glass-border: rgba(130, 180, 255, 0.18);
-    --card-hover: rgba(40, 70, 120, 0.6);
-    --focus-bg: rgba(34, 60, 106, 0.88);
-    --hint-bg: rgba(17, 31, 57, 0.85);
-    --key-badge-bg: #5ea2ff;
-    --key-badge-fg: #0b1730;
+    --blue: #5ea2ff; --blue-strong: #3b86ff; --blue-soft: rgba(94,162,255,0.15); --blue-glow: rgba(94,162,255,0.35);
+    --text-main: #edf4ff; --text-sub: #9bb2d6; --text-faint: #6f89b2;
+    --glass: rgba(22,39,68,0.62); --glass-strong: rgba(24,43,76,0.88);
+    --glass-border: rgba(130,180,255,0.18); --focus-bg: rgba(34,60,106,0.88);
+    --hint-bg: rgba(17,31,57,0.88); --key-badge-bg: #5ea2ff; --key-badge-fg: #0b1730;
   }
+  .touch-mode .focused { box-shadow: none !important; background: transparent !important; transform: none !important; border-color: transparent !important; }
 
-  /* 壁纸 */
   .wallpaper { position: absolute; inset: 0; }
   .light .wallpaper {
     background:
-      radial-gradient(ellipse 60% 50% at 82% 18%, rgba(122, 178, 255, 0.42), transparent 70%),
-      radial-gradient(ellipse 50% 45% at 15% 85%, rgba(155, 205, 255, 0.50), transparent 70%),
-      radial-gradient(ellipse 40% 40% at 45% 40%, rgba(255, 255, 255, 0.95), rgba(255,255,255,0) 70%),
+      radial-gradient(ellipse 60% 50% at 82% 18%, rgba(122,178,255,0.42), transparent 70%),
+      radial-gradient(ellipse 50% 45% at 15% 85%, rgba(155,205,255,0.50), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 45% 40%, rgba(255,255,255,0.95), rgba(255,255,255,0) 70%),
       linear-gradient(135deg, #f7faff 0%, #eaf3ff 52%, #dcebff 100%);
   }
   .dark .wallpaper {
     background:
-      radial-gradient(ellipse 65% 55% at 80% 15%, rgba(56, 122, 235, 0.32), transparent 68%),
-      radial-gradient(ellipse 55% 50% at 12% 90%, rgba(38, 100, 190, 0.30), transparent 70%),
-      radial-gradient(ellipse 40% 40% at 50% 45%, rgba(40, 80, 150, 0.20), transparent 70%),
+      radial-gradient(ellipse 65% 55% at 80% 15%, rgba(56,122,235,0.32), transparent 68%),
+      radial-gradient(ellipse 55% 50% at 12% 90%, rgba(38,100,190,0.30), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 50% 45%, rgba(40,80,150,0.20), transparent 70%),
       linear-gradient(145deg, #0b1529 0%, #102342 55%, #0c1b36 100%);
   }
   .wave-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
-  /* 顶部状态条 */
-  .statusbar {
-    position: absolute; top: 0; left: 0; right: 0; height: 54px;
-    padding: 0 40px; display: flex; align-items: center; justify-content: space-between;
-    z-index: 5; font-size: 16px; color: var(--text-sub);
-  }
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 54px; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; z-index: 5; font-size: 16px; color: var(--text-sub); }
   .status-left { display: flex; align-items: center; gap: 14px; }
   .brand { font-weight: 700; color: var(--text-main); letter-spacing: 0.5px; font-size: 17px; }
-  .mode-chip {
-    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
-    border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong);
-    font-size: 13px; font-weight: 500; border: 1px solid var(--glass-border);
-  }
+  .mode-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 13px; font-weight: 500; border: 1px solid var(--glass-border); }
   .dark .mode-chip { color: #8ec2ff; }
   .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
   .status-right { display: flex; align-items: center; gap: 16px; color: var(--text-main); font-weight: 500; }
   .st-ico { display: inline-flex; align-items: center; gap: 4px; color: var(--text-sub); }
+  .st-ico.connected { color: var(--blue); }
 
-  /* 顶部时钟与外屏状态区 */
-  .hero-row {
-    position: absolute; left: 48px; right: 48px; top: 78px; height: 184px;
-    display: flex; align-items: center; justify-content: space-between; z-index: 4;
-  }
+  .hero-row { position: absolute; left: 48px; right: 48px; top: 78px; height: 184px; display: flex; align-items: center; justify-content: space-between; z-index: 4; }
   .clock-box { display: flex; flex-direction: column; gap: 4px; }
   .clock-time { font-size: 82px; font-weight: 300; letter-spacing: -2px; line-height: 1.05; color: var(--text-main); font-variant-numeric: tabular-nums; }
   .clock-date { font-size: 20px; color: var(--text-sub); font-weight: 400; letter-spacing: 0.5px; }
 
-  .ext-card {
-    position: relative; width: 344px; height: 132px; border-radius: 26px;
-    background: var(--glass); backdrop-filter: blur(20px);
-    border: 1px solid var(--glass-border);
-    padding: 22px 24px; display: flex; align-items: center; gap: 18px;
-    box-shadow: 0 8px 30px rgba(43, 107, 255, 0.07);
-    transition: all 0.16s ease;
-  }
-  .ext-card .ext-ico {
-    width: 60px; height: 60px; border-radius: 16px; background: var(--blue-soft);
-    display: flex; align-items: center; justify-content: center; color: var(--blue); flex-shrink: 0;
-  }
+  .ext-card { position: relative; width: 344px; height: 132px; border-radius: 26px; background: var(--glass); backdrop-filter: blur(20px); border: 1px solid var(--glass-border); padding: 22px 24px; display: flex; align-items: center; gap: 18px; box-shadow: 0 8px 30px rgba(43,107,255,0.07); transition: all 0.16s ease; }
+  .ext-card .ext-ico { width: 60px; height: 60px; border-radius: 16px; background: var(--blue-soft); display: flex; align-items: center; justify-content: center; color: var(--blue); flex-shrink: 0; }
   .ext-title { font-size: 20px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
   .ext-sub { font-size: 14px; color: var(--text-sub); }
   .ext-arrow { position: absolute; right: 20px; top: 20px; color: var(--text-faint); font-size: 18px; }
 
-  /* 通用焦点样式（遥控器/手柄核心） */
   .focusable { transition: transform 0.16s cubic-bezier(.2,.8,.2,1), background 0.16s, box-shadow 0.16s; }
-  .focusable.focused {
-    outline: none;
-  }
   .ext-card.focused, .tile.focused, .chip.focused, .dock-item.focused {
-    background: var(--focus-bg);
-    box-shadow: 0 0 0 3px var(--blue), 0 12px 32px var(--blue-glow);
+    background: var(--focus-bg); box-shadow: 0 0 0 3px var(--blue), 0 12px 32px var(--blue-glow);
   }
   .ext-card.focused { transform: scale(1.03); }
 
-  /* 应用网格区 */
   .grid-section { position: absolute; left: 48px; right: 48px; top: 278px; z-index: 4; }
   .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
   .sec-title { font-size: 21px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 10px; }
   .sec-count { font-size: 14px; font-weight: 400; color: var(--text-faint); }
   .chips { display: flex; gap: 8px; }
-  .chip {
-    padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--text-sub);
-    background: var(--glass); border: 1px solid var(--glass-border); font-weight: 500;
-  }
+  .chip { padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--text-sub); background: var(--glass); border: 1px solid var(--glass-border); font-weight: 500; }
   .chip.active { background: var(--blue-soft); color: var(--blue-strong); }
   .dark .chip.active { color: #9ccaff; }
 
-  .app-grid {
-    display: grid; grid-template-columns: repeat(5, 1fr);
-    grid-auto-rows: 168px; gap: 14px 20px;
-  }
-  .tile {
-    border-radius: 24px; border: 1.5px solid transparent;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    position: relative; cursor: pointer; padding-top: 6px;
-  }
+  .app-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 168px; gap: 14px 20px; }
+  .tile { border-radius: 24px; border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; cursor: pointer; padding-top: 6px; }
   .tile.focused { transform: translateY(-4px) scale(1.035); border-color: rgba(43,107,255,0.2); }
-  .icon-squircle {
-    width: 86px; height: 86px; border-radius: 23px;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 8px 20px rgba(20, 45, 95, 0.14), inset 0 1px 1px rgba(255,255,255,0.35);
-    position: relative; overflow: hidden; flex-shrink: 0;
-  }
+  .icon-squircle { width: 86px; height: 86px; border-radius: 23px; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(20,45,95,0.14), inset 0 1px 1px rgba(255,255,255,0.35); position: relative; overflow: hidden; flex-shrink: 0; }
   .icon-squircle svg { width: 50px; height: 50px; }
   .app-name { margin-top: 12px; font-size: 18px; font-weight: 500; color: var(--text-main); letter-spacing: 0.2px; }
 
-  /* ABXY 小图钉（对比模式 hint=pins） */
-  .pin-badge {
-    position: absolute; top: 10px; right: calc(50% - 48px);
-    width: 24px; height: 24px; border-radius: 50%;
-    background: #2b6bff; color: #fff; font-size: 13px; font-weight: 700;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.25); border: 2px solid rgba(255,255,255,0.9); z-index: 3;
-  }
-  .tile.focused .pin-badge { transform: scale(1.28); background: #1f56e0; box-shadow: 0 0 0 3px rgba(43,107,255,0.28), 0 3px 10px rgba(0,0,0,0.3); }
-  .tile.focused .pin-pop-unused {
-    position: absolute; bottom: 168px; left: 50%; transform: translateX(-50%);
-    background: var(--hint-bg); backdrop-filter: blur(10px);
-    padding: 6px 12px; border-radius: 12px; display: flex; gap: 10px;
-    box-shadow: 0 8px 24px rgba(20,50,120,0.18); border: 1px solid var(--glass-border);
-    white-space: nowrap; font-size: 13px; color: var(--text-main); z-index: 20;
-  }
-
-  /* 底部 Dock 与情境键位提示条 */
-  .bottom-area {
-    position: absolute; left: 0; right: 0; bottom: 26px;
-    display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 6;
-  }
-  .hint-bar {
-    display: inline-flex; align-items: center; gap: 20px;
-    background: var(--hint-bg); backdrop-filter: blur(16px);
-    border: 1px solid var(--glass-border); border-radius: 999px;
-    padding: 7px 22px; box-shadow: 0 4px 18px rgba(20,45,100,0.08);
-    color: var(--text-sub); font-size: 14px; font-weight: 500;
-  }
-  .hint-bar.hidden { visibility: hidden; }
+  .bottom-area { position: absolute; left: 0; right: 0; bottom: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 6; }
+  .hint-bar { display: inline-flex; align-items: center; gap: 20px; background: var(--hint-bg); backdrop-filter: blur(16px); border: 1px solid var(--glass-border); border-radius: 999px; padding: 7px 22px; box-shadow: 0 4px 18px rgba(20,45,100,0.08); color: var(--text-sub); font-size: 14px; font-weight: 500; }
   .hint-item { display: inline-flex; align-items: center; gap: 8px; }
-  .keycap {
-    min-width: 25px; height: 25px; padding: 0 6px; border-radius: 50%;
-    background: var(--key-badge-bg); color: var(--key-badge-fg);
-    display: inline-flex; align-items: center; justify-content: center;
-    font-size: 13px; font-weight: 700; box-shadow: 0 2px 5px rgba(43,107,255,0.25);
-  }
-  .keycap.pill { border-radius: 7px; font-size: 12px; padding: 0 7px; }
+  .keycap { min-width: 25px; height: 25px; padding: 0 6px; border-radius: 50%; background: var(--key-badge-bg); color: var(--key-badge-fg); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; box-shadow: 0 2px 5px rgba(43,107,255,0.25); }
+  .keycap.pill { border-radius: 8px; font-size: 12px; padding: 0 8px; }
+  .keycap svg { width: 15px; height: 15px; }
+  .keycap.okcap { font-size: 10px; letter-spacing: -0.3px; }
 
-  .dock {
-    display: flex; align-items: center; gap: 18px;
-    background: var(--glass); backdrop-filter: blur(24px);
-    border: 1px solid var(--glass-border); border-radius: 34px;
-    padding: 12px 26px; box-shadow: 0 14px 40px rgba(25, 60, 140, 0.13);
-  }
-  .dock-item {
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    width: 96px; height: 96px; border-radius: 22px; position: relative; border: 1.5px solid transparent;
-  }
+  .dock-bar { display: flex; align-items: center; gap: 18px; background: var(--glass); backdrop-filter: blur(24px); border: 1px solid var(--glass-border); border-radius: 34px; padding: 12px 26px; box-shadow: 0 14px 40px rgba(25,60,140,0.13); }
+  .dock-item { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 22px; position: relative; border: 1.5px solid transparent; }
   .dock-item .icon-squircle { width: 56px; height: 56px; border-radius: 16px; box-shadow: 0 4px 12px rgba(20,45,95,0.12); }
   .dock-item .icon-squircle svg { width: 32px; height: 32px; }
   .dock-item .dock-label { font-size: 13px; margin-top: 6px; color: var(--text-main); font-weight: 500; }
   .dock-item.focused { transform: translateY(-4px) scale(1.06); }
   .dock-sep { width: 1.5px; height: 52px; background: var(--glass-border); margin: 0 2px; }
 
-  /* 全应用抽屉 */
-  .drawer {
-    position: absolute; inset: 0; z-index: 30; padding: 64px 48px 120px;
-    background: var(--glass-strong); backdrop-filter: blur(32px);
-    display: none; flex-direction: column;
-  }
+  .drawer { position: absolute; inset: 0; z-index: 30; padding: 64px 48px 34px; background: var(--glass-strong); backdrop-filter: blur(32px); display: none; flex-direction: column; }
   .drawer.open { display: flex; }
   .drawer-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; gap: 24px; }
   .drawer-title { font-size: 30px; font-weight: 600; color: var(--text-main); }
-  .search-pill {
-    flex: 1; max-width: 420px; margin-left: 20px; height: 48px; border-radius: 999px;
-    background: var(--glass); border: 1.5px solid var(--glass-border);
-    display: flex; align-items: center; padding: 0 20px; gap: 10px; color: var(--text-faint); font-size: 16px;
-  }
-  .search-pill.focused { box-shadow: 0 0 0 3px var(--blue); color: var(--text-main); }
-  .drawer-grid {
-    display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 152px; gap: 16px 14px;
-    flex: 1; padding: 6px 4px;
-  }
-  .drawer .tile { height: 136px; border-radius: 20px; }
+  .search-pill { flex: 1; max-width: 430px; margin-left: 20px; height: 48px; border-radius: 999px; background: var(--glass); border: 1.5px solid var(--glass-border); display: flex; align-items: center; padding: 0 20px; gap: 10px; color: var(--text-faint); font-size: 16px; }
+  .drawer-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 152px; gap: 16px 14px; flex: 1; padding: 6px 4px; }
+  .drawer .tile { height: 146px; border-radius: 20px; }
   .drawer .icon-squircle { width: 64px; height: 64px; border-radius: 18px; }
   .drawer .icon-squircle svg { width: 38px; height: 38px; }
   .drawer .app-name { margin-top: 8px; font-size: 15px; }
-  .drawer-bottom { display: flex; justify-content: center; padding-top: 10px; }
-  .ext-screen .hint-bar { font-size: 17px; padding: 10px 28px; gap: 26px; }
-  .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
-  .ext-screen .keycap.pill { font-size: 14px; }
+  .drawer-bottom { display: flex; justify-content: center; padding-top: 8px; }
 
-  /* Toast */
-  .toast {
-    position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
-    background: rgba(18, 30, 55, 0.90); color: #fff; padding: 12px 26px;
-    border-radius: 999px; font-size: 16px; z-index: 200; display: none;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.25);
-  }
+  .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: rgba(18,30,55,0.90); color: #fff; padding: 12px 26px; border-radius: 999px; font-size: 16px; z-index: 200; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
 
-  /* 扩展模式外接屏 16:9 */
   .ext-screen { width: 1920px; height: 1080px; }
-  .ext-clock {
-    position: absolute; left: 110px; top: 88px; z-index: 5;
-    display: flex; flex-direction: column; gap: 10px;
-  }
+  .ext-clock { position: absolute; left: 110px; top: 88px; z-index: 5; display: flex; flex-direction: column; gap: 10px; }
   .ext-clock .t { font-size: 128px; font-weight: 300; letter-spacing: -3px; line-height: 1.0; color: var(--text-main); font-variant-numeric: tabular-nums; }
   .ext-clock .d { font-size: 32px; color: var(--text-sub); font-weight: 400; letter-spacing: 1px; }
-
-  .ext-dock-wrap {
-    position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6;
-    display: flex; flex-direction: column; align-items: center; gap: 18px;
-  }
-  .ext-dock {
-    display: flex; align-items: center; gap: 28px; padding: 20px 38px; border-radius: 40px;
-    background: var(--glass); backdrop-filter: blur(26px); border: 1px solid var(--glass-border);
-    box-shadow: 0 20px 60px rgba(15, 40, 100, 0.18);
-  }
+  .ext-dock-wrap { position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .ext-dock { display: flex; align-items: center; gap: 28px; padding: 20px 38px; border-radius: 40px; background: var(--glass); backdrop-filter: blur(26px); border: 1px solid var(--glass-border); box-shadow: 0 20px 60px rgba(15,40,100,0.18); }
   .ext-dock .dock-item { width: 112px; height: 106px; }
   .ext-dock .dock-item .icon-squircle { width: 68px; height: 68px; border-radius: 19px; }
   .ext-dock .dock-item .icon-squircle svg { width: 38px; height: 38px; }
   .ext-dock .dock-label { font-size: 16px; }
+  .ext-screen .hint-bar { font-size: 17px; padding: 10px 28px; gap: 26px; }
+  .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .ext-screen .keycap.pill { font-size: 14px; }
+  .ext-screen .keycap.okcap { font-size: 11.5px; }
 
-  /* Overview 设计总览板 */
-  .overview { width: 1920px; height: 1240px; background: #f2f6fd; color: #17253f; padding: 46px 56px; position: relative; overflow: hidden; }
+  .board { width: 1920px; background: #f2f6fd; color: #17253f; padding: 44px 56px; position: relative; overflow: hidden; }
   .ov-head h1 { font-size: 38px; font-weight: 600; color: #142240; letter-spacing: 0.5px; }
   .ov-head p { font-size: 20px; color: #5b6d8f; margin-top: 8px; }
-  .ov-cards { display: flex; gap: 44px; margin-top: 36px; }
-  .ov-panel { flex: 1; background: #fff; border-radius: 28px; padding: 28px; box-shadow: 0 12px 36px rgba(30,60,120,0.07); border: 1px solid rgba(43,107,255,0.10); }
-  .ov-panel h2 { font-size: 25px; font-weight: 600; color: #17253f; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
-  .ov-panel .sub { font-size: 17px; color: #637292; margin-bottom: 20px; }
+  .ov-cards { display: flex; gap: 40px; margin-top: 32px; }
+  .ov-panel { flex: 1; background: #fff; border-radius: 28px; padding: 26px; box-shadow: 0 12px 36px rgba(30,60,120,0.07); border: 1px solid rgba(43,107,255,0.10); }
+  .ov-panel h2 { font-size: 24px; font-weight: 600; color: #17253f; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .ov-panel .sub { font-size: 16px; color: #637292; margin-bottom: 18px; }
   .device-frame { border-radius: 20px; overflow: hidden; position: relative; box-shadow: 0 6px 20px rgba(0,0,0,0.14); }
   .ov-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
   .ov-badge { background: #eef4ff; color: #245de6; padding: 7px 14px; border-radius: 10px; font-size: 16px; font-weight: 500; }
-  .ov-bottom { display: flex; gap: 28px; margin-top: 30px; }
+  .ov-bottom { display: flex; gap: 26px; margin-top: 26px; }
   .ov-box { flex: 1; background: #fff; border-radius: 22px; padding: 22px 26px; border: 1px solid rgba(43,107,255,0.10); }
   .ov-box h3 { font-size: 21px; color: #17253f; margin-bottom: 12px; }
   .ov-box ul { list-style: none; font-size: 16px; color: #4d5d7d; line-height: 1.85; }
-  .keycap-sm {
-    display: inline-flex; min-width: 24px; height: 25px; border-radius: 7px; background: #2b6bff; color: #fff;
-    align-items: center; justify-content: center; font-size: 13px; font-weight: 700; padding: 0 9px; margin-right: 6px; white-space: nowrap;
-  }
 </style>
 </head>
 <body>
@@ -324,7 +170,8 @@
   <div class="grp" id="grp-mode">
     <button data-mode="daily">日常桌面 (0)</button>
     <button data-mode="extend">扩展模式外屏 (2)</button>
-    <button data-mode="overview">双屏总览说明</button>
+    <button data-mode="overview">双屏总览</button>
+    <button data-mode="remap">手柄/遥控器键位图</button>
   </div>
   <div class="sep"></div>
   <div class="grp" id="grp-theme">
@@ -332,24 +179,23 @@
     <button data-theme="dark">深蓝深色</button>
   </div>
   <div class="sep"></div>
-  <div class="grp" id="grp-hint">
-    <button data-hint="bar">底栏情境提示（推荐）</button>
-    <button data-hint="pins">图标 ABXY 图钉</button>
-    <button data-hint="off">纯触屏无提示</button>
+  <div class="grp" id="grp-device">
+    <button data-device="gamepad">已接手柄</button>
+    <button data-device="remote">已接小米遥控器</button>
+    <button data-device="none">无手柄/遥控</button>
   </div>
   <div class="sep"></div>
   <div class="grp">
-    <button id="btn-drawer">全部应用抽屉 (Y)</button>
-    <button id="btn-extdock">外屏极简 Dock</button>
+    <button id="btn-drawer">全部应用抽屉</button>
+    <button id="btn-extdock">外屏 Dock 开关</button>
   </div>
-  <div class="gstat" id="gstat">键盘方向键可试</div>
+  <div class="gstat" id="gstat"></div>
 </div>
 
 <div id="stage"></div>
 <div class="toast" id="toast"></div>
 
 <script>
-/* ==================== 图标矢量库（纯 SVG 设计稿） ==================== */
 const ICONS = {
   bili: `<rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"/><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"/><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
   mpv: `<circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M21 16l13 9-13 9z" fill="currentColor"/>`,
@@ -367,7 +213,6 @@ const ICONS = {
   monitor: `<rect x="6" y="10" width="38" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 42h12M25 36v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
   calendar: `<rect x="8" y="11" width="34" height="32" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 20h34M16 7v7M34 7v7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="20" y="26" width="10" height="10" rx="2" fill="currentColor"/>`,
   clock: `<circle cx="25" cy="26" r="17" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M25 16v10l7 5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7l-4 4M35 7l4 4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
-  netease: `<circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 18c8-4 13 4 6 8-5 3-4 9 4 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>`,
   reading: `<path d="M25 14c-4-3-10-3-16-2v26c6-1 12-1 16 2 4-3 10-3 16-2V12c-6-1-12-1-16 2z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M25 14v26" stroke="currentColor" stroke-width="3"/>`,
   map: `<path d="M8 13l11-4 12 4 11-4v28l-11 4-12-4-11 4V13z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M19 9v28M31 13v28" stroke="currentColor" stroke-width="2.6"/>`,
   notes: `<rect x="10" y="8" width="30" height="34" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M16 17h18M16 24h18M16 31h11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
@@ -428,38 +273,54 @@ const DOCK_APPS = [
 ];
 
 const state = {
-  mode: 'daily', theme: 'light', hint: 'bar',
-  drawer: false, extDock: false, focusIdx: 0, zone: 'grid',
-  gConnected: false
+  mode: 'daily', theme: 'light', device: 'gamepad',
+  drawer: false, extDock: true, extConnected: false,
+  focusIdx: 1, zone: 'grid', catIdx: 0
 };
 
-function iconSvg(app, style='') {
-  return `<div class="icon-squircle" style="background:${app.bg};color:${app.fg};${style}"><svg viewBox="0 0 50 50" fill="none">${ICONS[app.icon]}</svg></div>`;
+function iconSvg(app) {
+  return `<div class="icon-squircle" style="background:${app.bg};color:${app.fg}"><svg viewBox="0 0 50 50" fill="none">${ICONS[app.icon]}</svg></div>`;
 }
 
-function hintBarHtml(items) {
-  if (state.hint !== 'bar') return `<div class="hint-bar hidden"></div>`;
-  return `<div class="hint-bar">` + items.map(h =>
-    `<span class="hint-item"><span class="keycap ${h.pill ? 'pill' : ''}">${h.k}</span>${h.t}</span>`
-  ).join('') + `</div>`;
+const REMOTE_SVG = {
+  BACK: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L4 10l5 5"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/></svg>`,
+  MENU: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>`,
+  HOME: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6v9a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1v-9z"/></svg>`
+};
+
+function rmBadge(type) {
+  if (type === 'ok') return `<span class="keycap okcap">OK</span>`;
+  if (type === 'longok') return `<span class="keycap pill">长按OK</span>`;
+  if (type === 'back') return `<span class="keycap">${REMOTE_SVG.BACK}</span>`;
+  if (type === 'menu') return `<span class="keycap">${REMOTE_SVG.MENU}</span>`;
+  if (type === 'home') return `<span class="keycap">${REMOTE_SVG.HOME}</span>`;
+  return `<span class="keycap okcap">OK</span>`;
+}
+
+function buildHintBar() {
+  if (state.device === 'none') return '';
+  if (state.device === 'gamepad') {
+    if (state.drawer) return `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开应用</span><span class="hint-item"><span class="keycap">X</span>搜索筛选</span><span class="hint-item"><span class="keycap pill">LB/RB</span>切换分类</span><span class="hint-item"><span class="keycap">B</span>返回桌面</span></div>`;
+    return `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开</span>${state.extConnected ? '<span class="hint-item"><span class="keycap">X</span>投到外屏</span>' : ''}<span class="hint-item"><span class="keycap">Y</span>全部应用</span><span class="hint-item"><span class="keycap pill">Start</span>桌面设置</span></div>`;
+  }
+  if (state.drawer) {
+    return `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开应用</span><span class="hint-item">长按OK 应用菜单</span><span class="hint-item">${rmBadge('menu')}切换分类</span><span class="hint-item">${rmBadge('back')}返回桌面</span></div>`;
+  }
+  return `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开</span><span class="hint-item">长按OK 更多选项${state.extConnected ? '（可投屏）' : ''}</span><span class="hint-item">${rmBadge('menu')}桌面菜单</span><span class="hint-item">${rmBadge('back')}返回</span></div>`;
 }
 
 function renderDaily() {
-  const isLight = state.theme === 'light';
   const time = '15:43';
   const dateStr = '12月24日 星期四';
 
   const tiles = APPS_HOME.map((a, i) => `
     <div class="tile focusable" data-kind="app" data-idx="${i}" data-zone="grid" data-name="${a.name}">
-      ${state.hint === 'pins' ? `<div class="pin-badge">A</div>` : ''}
-      ${iconSvg(a)}
-      <div class="app-name">${a.name}</div>
+      ${iconSvg(a)}<div class="app-name">${a.name}</div>
     </div>`).join('');
 
   const dock = DOCK_APPS.map((a, i) => `
     <div class="dock-item focusable" data-kind="app" data-idx="${i}" data-zone="dock" data-name="${a.name}">
-      ${iconSvg(a)}
-      <div class="dock-label">${a.name}</div>
+      ${iconSvg(a)}<div class="dock-label">${a.name}</div>
     </div>`).join('') + `
     <div class="dock-sep"></div>
     <div class="dock-item focusable" data-kind="allapps" data-zone="dock" data-name="全部应用">
@@ -467,24 +328,15 @@ function renderDaily() {
       <div class="dock-label" style="color:var(--blue)">全部应用</div>
     </div>`;
 
-  const hints = state.drawer
-    ? [{k:'A', t:'打开'}, {k:'LB/RB', t:'切分类', pill:true}, {k:'Y', t:'返回主屏'}, {k:'B', t:'返回'}]
-    : [
-        {k:'A', t:'打开'},
-        ...(extConnected() ? [{k:'X', t:'投到外屏'}] : []),
-        {k:'Y', t:'全部应用'},
-        {k:'Menu', t:'桌面设置', pill:true}
-      ];
-
   const drawerHtml = `
     <div class="drawer ${state.drawer ? 'open' : ''}" id="drawer">
       <div class="drawer-top">
         <div style="display:flex;align-items:center">
           <div class="drawer-title">全部应用</div>
-          <div class="search-pill focusable" data-zone="search" data-name="搜索应用"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="round"/></svg> 搜索应用名称…（按 X 输入）</div>
+          <div class="search-pill focusable" data-zone="search" data-name="搜索应用"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="round"/></svg> 搜索应用名称…（按 ${state.device === 'remote' ? 'OK' : 'X'} 输入）</div>
         </div>
         <div class="chips">
-          <span class="chip active">全部</span><span class="chip">影音娱乐</span><span class="chip">游戏</span><span class="chip">社交</span><span class="chip">效率工具</span>
+          <span class="chip ${state.catIdx===0?'active':''}">全部</span><span class="chip ${state.catIdx===1?'active':''}">影音娱乐</span><span class="chip ${state.catIdx===2?'active':''}">游戏</span><span class="chip ${state.catIdx===3?'active':''}">社交</span><span class="chip ${state.catIdx===4?'active':''}">效率工具</span>
         </div>
       </div>
       <div class="drawer-grid">
@@ -493,19 +345,19 @@ function renderDaily() {
             ${iconSvg(a)}<div class="app-name">${a.name}</div>
           </div>`).join('')}
       </div>
-      <div class="drawer-bottom">${hintBarHtml([
-        {k:'A', t:'打开应用'}, {k:'X', t:'搜索筛选'}, {k:'LB/RB', t:'切换分类', pill:true}, {k:'B', t:'返回桌面'}
-      ])}</div>
+      <div class="drawer-bottom">${buildHintBar()}</div>
     </div>`;
 
+  const devStatusIcons = `
+    <span class="st-ico ${state.device === 'gamepad' ? 'connected' : ''}" title="手柄"><svg width="24" height="24" viewBox="0 0 50 50">${ICONS.game}</svg></span>
+    <span class="st-ico ${state.device === 'remote' ? 'connected' : ''}" title="遥控器"><svg width="20" height="20" viewBox="0 0 50 50">${ICONS.remote}</svg></span>`;
+
   return `
-    <div class="screen ${state.theme}" id="screen" style="width:1520px;height:952px">
+    <div class="screen ${state.theme} ${state.device === 'none' ? 'touch-mode' : ''}" id="screen" style="width:1520px;height:952px">
       <div class="wallpaper">
         <svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
-          <path d="M-50,720 C350,560 620,860 1050,680 C1260,590 1420,560 1600,600 L1600,960 L-50,960 Z"
-                fill="${isLight ? 'rgba(43,107,255,0.06)' : 'rgba(94,162,255,0.07)'}"/>
-          <path d="M-50,760 C380,620 660,900 1100,720 C1300,640 1460,630 1600,660"
-                fill="none" stroke="${isLight ? 'rgba(43,107,255,0.14)' : 'rgba(94,162,255,0.18)'}" stroke-width="2"/>
+          <path d="M-50,720 C350,560 620,860 1050,680 C1260,590 1420,560 1600,600 L1600,960 L-50,960 Z" fill="${state.theme === 'light' ? 'rgba(43,107,255,0.06)' : 'rgba(94,162,255,0.07)'}"/>
+          <path d="M-50,760 C380,620 660,900 1100,720 C1300,640 1460,630 1600,660" fill="none" stroke="${state.theme === 'light' ? 'rgba(43,107,255,0.14)' : 'rgba(94,162,255,0.18)'}" stroke-width="2"/>
         </svg>
       </div>
 
@@ -515,16 +367,9 @@ function renderDaily() {
           <span class="mode-chip"><span class="mode-dot"></span>日用模式</span>
         </div>
         <div class="status-right">
-          <span class="st-ico" title="手柄">
-            <svg width="24" height="24" viewBox="0 0 50 50">${ICONS.game}</svg>
-          </span>
-          <span class="st-ico">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8.8a15 15 0 0120 0M5.5 12.5a10 10 0 0113 0M9 16.2a5 5 0 016 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg>
-          </span>
-          <span class="st-ico">
-            <svg width="28" height="18" viewBox="0 0 30 18"><rect x="1" y="2" width="25" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="currentColor"/><rect x="27" y="6" width="2.5" height="6" rx="1" fill="currentColor"/></svg>
-            80%
-          </span>
+          ${devStatusIcons}
+          <span class="st-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8.8a15 15 0 0120 0M5.5 12.5a10 10 0 0113 0M9 16.2a5 5 0 016 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg></span>
+          <span class="st-ico"><svg width="28" height="18" viewBox="0 0 30 18"><rect x="1" y="2" width="25" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="currentColor"/><rect x="27" y="6" width="2.5" height="6" rx="1" fill="currentColor"/></svg> 80%</span>
           <span style="font-size:18px;color:var(--text-main)">${time}</span>
         </div>
       </div>
@@ -539,43 +384,40 @@ function renderDaily() {
           <div class="ext-ico"><svg width="32" height="32" viewBox="0 0 50 50">${ICONS.monitor}</svg></div>
           <div>
             <div class="ext-title">外接显示器</div>
-            <div class="ext-sub">${extConnected() ? '已连接 · 当前扩展模式' : '未连接 · 点按设置有线投屏'}</div>
+            <div class="ext-sub">${state.extConnected ? '已连接 · 当前扩展模式' : '未连接 · 点按设置有线投屏'}</div>
           </div>
         </div>
       </div>
 
       <div class="grid-section">
         <div class="sec-head">
-          <div class="sec-title">常用应用 <span class="sec-count">方向键移动焦点</span></div>
-          <div class="chips">
-            <span class="chip active">常用</span><span class="chip">最近使用</span>
-          </div>
+          <div class="sec-title">常用应用 <span class="sec-count">${state.device === 'none' ? '点击图标直接打开' : '方向键移动焦点'}</span></div>
+          <div class="chips"><span class="chip active">常用</span><span class="chip">最近使用</span></div>
         </div>
         <div class="app-grid">${tiles}</div>
       </div>
 
       <div class="bottom-area">
-        ${hintBarHtml(hints)}
-        <div class="dock">${dock}</div>
+        ${state.drawer ? '' : buildHintBar()}
+        <div class="dock-bar">${dock}</div>
       </div>
-
       ${drawerHtml}
     </div>`;
 }
 
-function extConnected() {
-  return state.extConnected === true;
-}
-
 function renderExtend() {
   const isLight = state.theme === 'light';
-  const hints = [{k:'A', t:'打开'}, {k:'Y', t:'应用列表'}, {k:'X', t:'切换输出模式'}, {k:'Menu', t:'设置', pill:true}];
+  let hintHtml = '';
+  if (state.device === 'gamepad') {
+    hintHtml = `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开</span><span class="hint-item"><span class="keycap">Y</span>全部应用</span><span class="hint-item"><span class="keycap">X</span>切换模式</span><span class="hint-item"><span class="keycap pill">Start</span>设置</span></div>`;
+  } else if (state.device === 'remote') {
+    hintHtml = `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开应用</span><span class="hint-item">长按OK 图标菜单</span><span class="hint-item">${rmBadge('home')}回主屏</span><span class="hint-item">${rmBadge('menu')}桌面设置</span></div>`;
+  }
 
   return `
     <div class="screen ext-screen ${state.theme}" id="screen">
       <div class="wallpaper">
         <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
-          <!-- 精致几何流光山脉/丝带壁纸 -->
           <defs>
             <linearGradient id="wg1" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stop-color="${isLight ? '#7db5ff' : '#2a6be6'}" stop-opacity="${isLight ? '0.55' : '0.65'}"/>
@@ -588,8 +430,7 @@ function renderExtend() {
           </defs>
           <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#wg1)"/>
           <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#wg2)"/>
-          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380"
-                fill="none" stroke="${isLight ? 'rgba(255,255,255,0.75)' : 'rgba(140,195,255,0.35)'}" stroke-width="2.5"/>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="${isLight ? 'rgba(255,255,255,0.75)' : 'rgba(140,195,255,0.35)'}" stroke-width="2.5"/>
         </svg>
       </div>
 
@@ -598,9 +439,9 @@ function renderExtend() {
         <div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div>
       </div>
 
-      ${state.extDock ? `
       <div class="ext-dock-wrap">
-        ${hintBarHtml(hints)}
+        ${hintHtml}
+        ${state.extDock ? `
         <div class="ext-dock">
           ${[...DOCK_APPS.slice(0,2), APPS_HOME[0], APPS_HOME[1], DOCK_APPS[3]].map((a,i) => `
             <div class="dock-item focusable" data-zone="extdock" data-idx="${i}" data-name="${a.name}">
@@ -610,30 +451,130 @@ function renderExtend() {
           <div class="dock-item focusable" data-zone="extdock" data-idx="5" data-name="全部应用">
             ${iconSvg({icon:'allapps',bg:'var(--blue-soft)',fg:'#2b6bff'})}<div class="dock-label">全部</div>
           </div>
-        </div>
-      </div>` : `
-      <div class="ext-dock-wrap">
-        <div class="hint-bar" style="${state.hint === 'off' ? 'display:none' : ''};opacity:0.92">
-          <span class="hint-item"><span class="keycap">A</span>打开应用</span>
-          <span class="hint-item"><span class="keycap">Y</span>全部应用</span>
-          <span class="hint-item"><span class="keycap">X</span>切换输出模式</span>
-        </div>
-      </div>`}
+        </div>` : ''}
+      </div>
     </div>`;
+}
+
+function gamepadSvg() {
+  return `<svg viewBox="0 0 520 330" width="500" height="318">
+    <defs><linearGradient id="gpBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dce8fb"/></linearGradient></defs>
+    <rect x="118" y="26" width="92" height="34" rx="16" fill="#bcd2f5" stroke="#7fa8ee" stroke-width="2"/>
+    <rect x="310" y="26" width="92" height="34" rx="16" fill="#bcd2f5" stroke="#7fa8ee" stroke-width="2"/>
+    <path d="M120,58 C90,58 70,92 58,140 C42,205 34,290 72,302 C102,312 126,262 152,248 C190,232 330,232 368,248 C394,262 418,312 448,302 C486,290 478,205 462,140 C450,92 430,58 400,58 Z" fill="url(#gpBody)" stroke="#8db4f2" stroke-width="3"/>
+    <!-- 左上摇杆 -->
+    <circle cx="144" cy="108" r="31" fill="#b7ccf0" stroke="#7fa8ee" stroke-width="2"/>
+    <circle cx="144" cy="108" r="23" fill="#3c5a8f"/>
+    <!-- 左下十字键 -->
+    <path d="M185,148 h22 v15 h15 v22 h-15 v15 h-22 v-15 h-15 v-22 h15 z" fill="#2b6bff"/>
+    <!-- 中下右摇杆 -->
+    <circle cx="258" cy="180" r="31" fill="#b7ccf0" stroke="#7fa8ee" stroke-width="2"/>
+    <circle cx="258" cy="180" r="23" fill="#3c5a8f"/>
+    <!-- 右上 ABXY -->
+    <circle cx="324" cy="86" r="20" fill="#1f56e0"/><text x="324" y="93" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">Y</text>
+    <circle cx="288" cy="122" r="20" fill="#2b6bff"/><text x="288" y="129" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">X</text>
+    <circle cx="360" cy="122" r="20" fill="#2b6bff"/><text x="360" y="129" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">B</text>
+    <circle cx="324" cy="158" r="20" fill="#2b6bff"/><text x="324" y="165" text-anchor="middle" fill="#fff" font-size="19" font-weight="700">A</text>
+    <!-- View / Menu 键 -->
+    <circle cx="218" cy="98" r="11" fill="#5b82c9"/><circle cx="254" cy="98" r="11" fill="#5b82c9"/>
+    <path d="M249 94h10M249 98h10M249 102h10" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function miRemoteSvg() {
+  return `<svg viewBox="0 0 280 820" width="278" height="814">
+    <defs>
+      <linearGradient id="rmBody" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#e8e7e1"/><stop offset="14%" stop-color="#faf9f5"/><stop offset="86%" stop-color="#f8f7f3"/><stop offset="100%" stop-color="#e2e1da"/>
+      </linearGradient>
+      <linearGradient id="rmCircle" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#efeee8"/>
+      </linearGradient>
+    </defs>
+    <path d="M48,18 C48,6 232,6 232,18 L242,742 C243,792 37,792 38,742 Z" fill="url(#rmBody)" stroke="#cbc9c0" stroke-width="2"/>
+    <circle cx="140" cy="56" r="22" fill="#fbfaf7" stroke="#d2d0c8" stroke-width="1.6"/>
+    <path d="M140 45v10M133 48a9 9 0 1014 0" fill="none" stroke="#d34a3a" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="140" cy="112" r="20" fill="#fbfaf7" stroke="#d2d0c8" stroke-width="1.5"/>
+    <rect x="135" y="102" width="10" height="14" rx="5" fill="none" stroke="#6c6a64" stroke-width="2"/>
+    <path d="M130 113a10 10 0 0020 0M140 123v4" fill="none" stroke="#6c6a64" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="140" cy="254" r="98" fill="url(#rmCircle)" stroke="#cbc9c0" stroke-width="2"/>
+    <circle cx="140" cy="254" r="44" fill="#faf9f5" stroke="#c8c6be" stroke-width="1.8"/>
+    <g fill="#faf9f6" stroke="#cfcfc7" stroke-width="1.5">
+      <circle cx="70" cy="388" r="27"/><circle cx="140" cy="388" r="27"/><circle cx="210" cy="388" r="27"/>
+    </g>
+    <g fill="none" stroke="#5f5d58" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M61 388l9-8 9 8v9a1 1 0 01-1 1h-16a1 1 0 01-1-1v-9z"/>
+      <path d="M146 379l-8 9 8 9M138 388h13"/>
+      <path d="M201 380h18M201 388h18M201 396h18"/>
+    </g>
+    <rect x="112" y="434" width="56" height="146" rx="28" fill="#faf9f6" stroke="#cfcfc7" stroke-width="1.6"/>
+    <path d="M132 458h16M140 450v16M132 554h16" stroke="#5f5d58" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="112" y="718" width="56" height="56" rx="13" fill="#c9c8c1" opacity="0.85"/>
+    <text x="140" y="757" text-anchor="middle" fill="#f7f6f2" font-size="28" font-weight="700" font-family="sans-serif">mi</text>
+  </svg>`;
+}
+
+function renderRemap() {
+  return `
+  <div class="board" id="screen" style="width:1920px;height:1340px">
+    <div class="ov-head">
+      <h1>手柄 + 小米遥控器 · 双设备输入与「情境式键位提示条」规范</h1>
+      <p>规则：提示条只在手柄或遥控器接入时出现，两者都无则不显示；同时接入时按最近一次按键的设备切换提示图标样式</p>
+    </div>
+
+    <div style="display:flex;gap:36px;margin-top:26px">
+      <div style="flex:0.96;background:#fff;border-radius:26px;padding:24px 28px;border:1px solid rgba(43,107,255,0.12)">
+        <h3 style="font-size:25px;color:#17253f;margin-bottom:6px">游戏手柄（通用 Xbox/Android 布局）</h3>
+        <div style="font-size:16px;color:#637292;margin-bottom:10px">十字键/左摇杆移焦点 · 提示徽章为 A / B / X / Y 字母圆钮</div>
+        <div style="text-align:center">${gamepadSvg()}</div>
+        <div style="font-size:17px;color:#3c4d6e;line-height:1.85;margin-top:8px">
+          <div><b style="color:#1f56e0">A（下方）</b>：确认 / 打开应用 &nbsp;|&nbsp; <b style="color:#1f56e0">B（右方）</b>：返回 / 关抽屉</div>
+          <div><b style="color:#1f56e0">X（左方）</b>：投到外屏（抽屉内=搜索） &nbsp;|&nbsp; <b style="color:#1f56e0">Y（上方）</b>：全部应用</div>
+          <div><b style="color:#1f56e0">LB / RB</b>：抽屉内切分类 &nbsp;|&nbsp; <b style="color:#1f56e0">Start / Menu</b>：桌面设置（三态切换等）</div>
+        </div>
+      </div>
+
+      <div style="flex:1.36;background:#fff;border-radius:26px;padding:20px 30px;border:1px solid rgba(43,107,255,0.12);display:flex;gap:22px">
+        <div style="flex:0 0 282px;display:flex;justify-content:center;align-items:center">${miRemoteSvg()}</div>
+        <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;font-size:17px;color:#3c4d6e;line-height:1.45">
+          <div style="font-size:24px;font-weight:600;color:#17253f">小米蓝牙遥控器（你的这款）</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">方向环</span>上下左右移动焦点（长按连发）</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">中心 OK</span>单击 = 确认 / 打开（等同 A）</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">长按 OK</span>弹出图标小菜单：<b>投到外屏 / 应用详情 / 固定到常用</b></div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">弯箭头</span>返回键（BACK）：等同 B，逐级退回</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">小房子</span>主页键（HOME）：回主屏顶层 / 回桌面</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">三横线</span>菜单键（MENU）：桌面按=桌面设置；抽屉内按=切分类</div>
+          <div><span style="display:inline-block;min-width:92px;font-weight:600;color:#1f56e0">音量 ±</span>保留系统音量调节，<b>不占用</b></div>
+          <div style="color:#7a889f;font-size:15.5px"><span style="font-weight:600">电源 / 语音</span>：保留系统原功能（息屏与语音助手），不拦截</div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:36px;margin-top:28px">
+      <div class="screen light" style="flex:1;background:#eaf3ff;border-radius:24px;padding:26px 28px;border:1px solid rgba(43,107,255,0.15)">
+        <div style="font-size:18px;font-weight:600;color:#17253f;margin-bottom:16px">接入「手柄」时显示的提示条（最近输入=手柄）</div>
+        <span class="hint-bar" style="font-size:18px;padding:10px 24px"><span class="hint-item"><span class="keycap" style="width:28px;height:28px">A</span>打开</span><span class="hint-item"><span class="keycap" style="width:28px;height:28px">X</span>投到外屏</span><span class="hint-item"><span class="keycap" style="width:28px;height:28px">Y</span>全部应用</span><span class="hint-item"><span class="keycap pill">Start</span>设置</span></span>
+      </div>
+      <div class="screen light" style="flex:1.36;background:#eaf3ff;border-radius:24px;padding:26px 28px;border:1px solid rgba(43,107,255,0.15)">
+        <div style="font-size:18px;font-weight:600;color:#17253f;margin-bottom:16px">接入「小米遥控器」时显示的提示条（不显示手柄字母，画遥控器的键）</div>
+        <span class="hint-bar" style="font-size:17px;padding:10px 22px;gap:20px"><span class="hint-item">${rmBadge('ok')}打开</span><span class="hint-item">长按OK 更多选项</span><span class="hint-item">${rmBadge('menu')}桌面菜单</span><span class="hint-item">${rmBadge('back')}返回</span></span>
+      </div>
+    </div>
+  </div>`;
 }
 
 function renderOverview() {
   return `
-  <div class="overview" id="screen">
+  <div class="board" id="screen" style="height:1240px">
     <div class="ov-head">
-      <h1>Y700 Desk · 双屏状态与扩展模式整体关系</h1>
-      <p>一套桌面 App 管三个状态：0 日用模式 ｜ 1 插线镜像（预留） ｜ 2 插线扩展模式（本图所示骨架阶段）</p>
+      <h1>Y700 Desk · 双屏状态与扩展模式整体关系（v0.1.1）</h1>
+      <p>一套桌面 App 管三个状态：0 日用模式 ｜ 1 插线镜像（预留） ｜ 2 插线扩展模式（外屏默认带可隐藏 Dock）</p>
     </div>
 
     <div class="ov-cards">
       <div class="ov-panel">
         <h2>平板屏（手持端）<span class="ov-badge">保持日常桌面骨架</span></h2>
-        <div class="sub">外接屏进入扩展模式后，平板自己依然是一张可正常用的桌面，只是顶部「外接显示器」卡片变成已连接状态</div>
+        <div class="sub">外接屏进入扩展模式后，平板依然是一张正常用的桌面，顶部「外接显示器」卡片变为已连接状态</div>
         <div class="device-frame" style="width:824px;height:516px">
           <div style="transform:scale(0.541);transform-origin:top left;width:1520px;height:952px">
             ${renderDaily().replace('未连接 · 点按设置有线投屏', '已连接 · 扩展模式 · 点击切换').replace('日用模式</span>', '扩展模式 (state 2)</span>')}
@@ -645,21 +586,20 @@ function renderOverview() {
       </div>
 
       <div class="ov-panel">
-        <h2>显示器外屏（输出端）<span class="ov-badge">我们自己的空壁纸桌面</span></h2>
-        <div class="sub">外接屏改跑我们自己的副屏桌面（替代联想副屏桌面，预期联想白色 Dock 随之退场，v0.2 真机确认）</div>
+        <h2>显示器外屏（输出端）<span class="ov-badge">我们自己的扩展桌面（带 Dock）</span></h2>
+        <div class="sub">替代联想副屏桌面；默认带底部悬浮 Dock 方便直接启动，设置里可一键隐藏回纯壁纸</div>
         <div class="device-frame" style="width:824px;height:464px;background:#0b1529">
           <div style="width:1920px;height:1080px;transform:scale(0.4292);transform-origin:top left" class="screen ${state.theme}">
-            <div class="wallpaper">
-              <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
-                <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="${state.theme==='light'?'rgba(77,145,255,0.35)':'rgba(61,139,255,0.45)'}"/>
-              </svg>
-            </div>
+            <div class="wallpaper"><svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none"><path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="${state.theme==='light'?'rgba(77,145,255,0.35)':'rgba(61,139,255,0.45)'}"/></svg></div>
             <div class="ext-clock"><div class="t">15:43</div><div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div></div>
+            <div class="ext-dock-wrap">
+              <div class="ext-dock">${DOCK_APPS.map(a => `<div class="dock-item">${iconSvg(a)}<div class="dock-label">${a.name}</div></div>`).join('')}</div>
+            </div>
           </div>
         </div>
         <div class="ov-badges">
-          <span class="ov-badge">阶段 1：纯壁纸 + 角落小时钟</span>
-          <span class="ov-badge">阶段 2（可选）：底部悬浮极简 Dock</span>
+          <span class="ov-badge">Dock 默认开启 · 可开关隐藏</span>
+          <span class="ov-badge">无手柄/遥控时无提示条</span>
           <span class="ov-badge">点击图标 → 外屏原生全屏打开 App</span>
         </div>
       </div>
@@ -667,20 +607,19 @@ function renderOverview() {
 
     <div class="ov-bottom">
       <div class="ov-box">
-        <h3>手柄 + 遥控器通用键位（Xbox/Android 标准布局）</h3>
+        <h3>手柄与小米遥控器双支持</h3>
         <ul>
-          <li><span class="keycap-sm">十字/摇杆</span>方向键移动焦点（网格按方向最近邻，不跨行乱跳）</li>
-          <li><span class="keycap-sm">A</span>确认 / 打开应用 &nbsp;&nbsp; <span class="keycap-sm">B</span>返回上一级 / 关闭抽屉回主屏</li>
-          <li><span class="keycap-sm">X</span>投到外屏（仅插线时提示点亮）&nbsp; <span class="keycap-sm">Y</span>打开/关闭全部应用抽屉</li>
-          <li><span class="keycap-sm">LB/RB</span>抽屉内切分类 &nbsp; <span class="keycap-sm">Menu/Start</span>菜单/Start 键打开桌面设置（含 3 态切换）</li>
+          <li>手柄：方向键/左摇杆移焦点，<b>A</b> 打开、<b>B</b> 返回、<b>Y</b> 全部应用、<b>X</b> 投屏、<b>LB/RB</b> 切分类</li>
+          <li>小米遥控器：方向环移焦点，<b>OK</b> 打开、<b>长按 OK</b> 图标菜单（含投屏/详情）、<b>返回</b> 退回、<b>≡</b> 菜单/切分类</li>
+          <li>遥控器音量 ± 保留系统音量，电源/语音键不劫持</li>
         </ul>
       </div>
       <div class="ov-box" style="flex:1.15">
-        <h3>ABXY 提示策略：推荐「情境式底栏提示条」</h3>
+        <h3>情境式键位提示条（已按你的规则更新）</h3>
         <ul>
-          <li>图标干净不贴字母（贴近 Xbox / Switch 主机桌面审美），只在底栏提示当前可执行的键</li>
-          <li>提示随状态自动增减：未插线时只显示 <b>A 打开 / Y 全部应用</b>，插线后自动出现 <b>X 投到外屏</b></li>
-          <li>纯触屏操作或几秒无按键时可自动变淡；手柄一连上自动亮起（设置里可固定常显或关闭）</li>
+          <li><b>只在手柄或遥控器接入时出现</b>；两者都没接时完全不显示，触屏也不显示焦点框</li>
+          <li>提示图标随当前输入设备自动变：手柄显示 A/B/X/Y 圆钮；小米遥控器显示 OK 圆钮、返回弯箭头、三横线菜单图标</li>
+          <li>两个同时接入时，跟着最近一次按下的那个设备切换样式</li>
         </ul>
       </div>
     </div>
@@ -691,49 +630,44 @@ function render() {
   const stage = document.getElementById('stage');
   if (state.mode === 'daily') stage.innerHTML = renderDaily();
   else if (state.mode === 'extend') stage.innerHTML = renderExtend();
+  else if (state.mode === 'remap') stage.innerHTML = renderRemap();
   else stage.innerHTML = renderOverview();
 
   document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
   document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
-  document.querySelectorAll('.toolbar [data-hint]').forEach(b => b.classList.toggle('active', b.dataset.hint === state.hint));
+  document.querySelectorAll('.toolbar [data-device]').forEach(b => b.classList.toggle('active', b.dataset.device === state.device));
   document.getElementById('btn-drawer').classList.toggle('active', state.drawer);
   document.getElementById('btn-extdock').classList.toggle('active', state.extDock);
 
-  if (state.mode !== 'overview') applyInitialFocus();
+  const gs = document.getElementById('gstat');
+  gs.textContent = state.device === 'gamepad' ? '手柄已接入' : state.device === 'remote' ? '小米遥控器已接入' : '纯触屏（无提示条）';
+
+  if (state.mode !== 'overview' && state.mode !== 'remap') applyInitialFocus();
 }
 
 function visibleFocusables() {
-  const sel = state.drawer ? '#drawer .focusable' : '.focusable';
-  return [...document.querySelectorAll(sel)].filter(el => !el.closest('#drawer') || state.drawer);
+  return [...document.querySelectorAll('.focusable')].filter(el => !el.closest('#drawer') || state.drawer);
 }
 
 function applyInitialFocus() {
   const all = visibleFocusables();
   if (!all.length) return;
-  if (state.drawer) {
-    // 默认落在抽屉网格的第一个（跳过搜索框 index 0）
-    const target = all.find(e => e.dataset.zone === 'drawer') || all[0];
-    target.classList.add('focused');
-    state.focusedEl = target;
-    return;
-  }
-  // 按 state.zone + idx 找
-  let target = all.find(e => e.dataset.zone === state.zone && Number(e.dataset.idx || 0) === state.focusIdx);
-  if (!target) target = all[0];
+  let target;
+  if (state.drawer) target = all.find(e => e.dataset.zone === 'drawer') || all[0];
+  else target = all.find(e => e.dataset.zone === state.zone && Number(e.dataset.idx || 0) === state.focusIdx) || all[0];
   target.classList.add('focused');
   state.focusedEl = target;
 }
 
 function showToast(msg) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.style.display = 'block';
+  t.textContent = msg; t.style.display = 'block';
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => t.style.display = 'none', 1600);
 }
 
-/* 几何空间焦点导航：上下左右按真实像素方向找最近元素（天然支持网格/Dock/卡片间移动） */
 function moveFocus(dir) {
+  if (state.device === 'none') return;
   const all = visibleFocusables();
   if (!all.length) return;
   const cur = document.querySelector('.focusable.focused') || all[0];
@@ -753,103 +687,104 @@ function moveFocus(dir) {
     if (ok && score < bestScore) { bestScore = score; best = el; }
   }
   if (best) {
-    cur.classList.remove('focused');
-    best.classList.add('focused');
-    state.zone = best.dataset.zone;
-    state.focusIdx = Number(best.dataset.idx || 0);
+    cur.classList.remove('focused'); best.classList.add('focused');
+    state.zone = best.dataset.zone; state.focusIdx = Number(best.dataset.idx || 0);
     state.focusedEl = best;
   }
 }
 
-function pressButton(btn) {
-  if (state.mode === 'overview') return;
-  if (btn === 'a') {
+function pressAction(act) {
+  if (state.mode === 'overview' || state.mode === 'remap') return;
+  if (act === 'ok') {
     const cur = document.querySelector('.focusable.focused');
     if (!cur) return;
-    if (cur.dataset.kind === 'allapps') {
-      state.drawer = true; render(); return;
-    }
+    if (cur.dataset.kind === 'allapps') { state.drawer = true; render(); return; }
     if (cur.id === 'ext-card') {
       state.extConnected = !state.extConnected;
-      showToast(state.extConnected ? '已切换预览：已连接外接显示器（可看提示条多出 X 投屏）' : '已断开外接显示器预览');
+      showToast(state.extConnected ? '已模拟插线：外接屏已连接（看提示条变化）' : '已模拟拔线');
       render(); return;
     }
     showToast(`▶ 打开应用：${cur.dataset.name}`);
-  } else if (btn === 'b') {
+  } else if (act === 'back') {
     if (state.drawer) { state.drawer = false; render(); showToast('已返回主桌面'); }
-    else showToast('已在桌面主屏（再按 Home 回桌面）');
-  } else if (btn === 'y') {
-    state.drawer = !state.drawer;
-    render();
-  } else if (btn === 'x') {
-    if (state.mode === 'daily') {
-      showToast(extConnected() ? '⇢ 将应用投到外接显示器全屏播放' : '未连接显示器：可在右上角外接卡片预览连接效果');
-    } else {
-      showToast('切换输出模式：日用 (0) / 镜像 (1) / 扩展 (2)');
-    }
-  } else if (btn === 'start') {
-    showToast('≡ 打开桌面设置：主题深浅色 / 输出三态切换 / 恢复联想桌面');
+    else showToast('已在主桌面');
+  } else if (act === 'y') {
+    state.drawer = !state.drawer; render();
+  } else if (act === 'longok' || act === 'x') {
+    const cur = document.querySelector('.focusable.focused');
+    if (state.drawer) { showToast('已呼出系统输入法搜索应用'); return; }
+    if (cur) showToast(`打开「${cur.dataset.name}」菜单：投到外屏 / 应用详情 / 固定到常用`);
+  } else if (act === 'menu') {
+    if (state.drawer && state.device === 'remote') {
+      state.catIdx = (state.catIdx + 1) % 5; render();
+      showToast(`≡ 已切换分类（第 ${state.catIdx+1} 项）`);
+    } else showToast('≡ 打开桌面设置：输出三态 0/1/2 · 深浅色 · 外屏 Dock 开关 · 恢复联想桌面');
+  } else if (act === 'home') {
+    showToast('房子键：回到桌面主屏（收起抽屉与菜单）');
+    state.drawer = false; render();
   }
 }
 
 document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.onclick = () => { state.mode = b.dataset.mode; render(); });
 document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.onclick = () => { state.theme = b.dataset.theme; render(); });
-document.querySelectorAll('.toolbar [data-hint]').forEach(b => b.onclick = () => { state.hint = b.dataset.hint; render(); });
+document.querySelectorAll('.toolbar [data-device]').forEach(b => b.onclick = () => { state.device = b.dataset.device; render(); });
 document.getElementById('btn-drawer').onclick = () => { if (state.mode !== 'daily') state.mode = 'daily'; state.drawer = !state.drawer; render(); };
 document.getElementById('btn-extdock').onclick = () => { state.extDock = !state.extDock; if (state.mode !== 'extend') state.mode = 'extend'; render(); };
+
+document.getElementById('stage').addEventListener('click', e => {
+  const t = e.target.closest('.focusable');
+  if (!t) return;
+  document.querySelectorAll('.focusable.focused').forEach(x => x.classList.remove('focused'));
+  t.classList.add('focused');
+  pressAction('ok');
+});
 
 window.addEventListener('keydown', e => {
   if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus('up'); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus('down'); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); moveFocus('left'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); moveFocus('right'); }
-  else if (e.key === 'Enter') { e.preventDefault(); pressButton('a'); }
-  else if (e.key === 'Escape') { e.preventDefault(); pressButton('b'); }
-  else if (e.key === 'y' || e.key === 'Y') pressButton('y');
-  else if (e.key === 'x' || e.key === 'X') pressButton('x');
-  else if (e.key === 'm' || e.key === 'M') pressButton('start');
+  else if (e.key === 'Enter') { e.preventDefault(); pressAction('ok'); }
+  else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); pressAction('back'); }
+  else if (e.key === 'l' || e.key === 'L') pressAction('longok');
+  else if (e.key === 'y' || e.key === 'Y') { if (state.device !== 'remote') pressAction('y'); }
+  else if (e.key === 'x' || e.key === 'X') pressAction('x');
+  else if (e.key === 'm' || e.key === 'M') pressAction('menu');
+  else if (e.key === 'h' || e.key === 'H') pressAction('home');
 });
 
-/* 实时手柄支持（预览原型专用，方便直接插手柄体验） */
-const padPrev = {};
-let axisCooldown = 0;
-window.addEventListener('gamepadconnected', () => { state.gConnected = true; updateGStat(); });
-window.addEventListener('gamepaddisconnected', () => { state.gConnected = false; updateGStat(); });
-function updateGStat() {
-  const el = document.getElementById('gstat');
-  if (el) el.textContent = state.gConnected ? '🎮 手柄已连接可玩' : '键盘方向键可试';
-}
+const padPrev = {}; let axisCooldown = 0;
 function pollPad(ts) {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const gp = [...pads].find(Boolean);
   if (gp) {
     const btn = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
     const edge = i => { const now = btn(i); const prev = padPrev[i]; padPrev[i] = now; return now && !prev; };
-    if (edge(0)) pressButton('a');
-    if (edge(1)) pressButton('b');
-    if (edge(2)) pressButton('x');
-    if (edge(3)) pressButton('y');
-    if (edge(9)) pressButton('start');
+    if (state.device !== 'gamepad') { state.device = 'gamepad'; render(); }
+    if (edge(0)) pressAction('ok');
+    if (edge(1)) pressAction('back');
+    if (edge(2)) pressAction('x');
+    if (edge(3)) pressAction('y');
+    if (edge(9)) pressAction('menu');
     const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
     let dir = null;
     if (btn(14) || lx < -0.55) dir = 'left';
     else if (btn(15) || lx > 0.55) dir = 'right';
     else if (btn(12) || ly < -0.55) dir = 'up';
     else if (btn(13) || ly > 0.55) dir = 'down';
-    if (dir && ts > axisCooldown) { moveFocus(dir); axisCooldown = ts + 200; }
+    if (dir && ts > axisCooldown) { moveFocus(dir); axisCooldown = ts + 190; }
   }
   requestAnimationFrame(pollPad);
 }
 requestAnimationFrame(pollPad);
 
-/* URL 参数驱动（用于批量出图 & 分享指定视图链接） */
 (function initFromUrl() {
   const q = new URLSearchParams(location.search);
   if (q.get('mode')) state.mode = q.get('mode');
   if (q.get('theme')) state.theme = q.get('theme');
-  if (q.get('hint')) state.hint = q.get('hint');
+  if (q.get('device')) state.device = q.get('device');
   if (q.get('drawer') === '1') state.drawer = true;
-  if (q.get('extDock') === '1') state.extDock = true;
+  if (q.get('extDock') === '0') state.extDock = false;
   if (q.get('extConnected') === '1') state.extConnected = true;
   if (q.get('focusZone')) state.zone = q.get('focusZone');
   if (q.get('focusIdx')) state.focusIdx = Number(q.get('focusIdx'));
