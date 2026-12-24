@@ -410,7 +410,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         int n = repo.dock.size();
         float L = 24f, R = 108f, SEP = 34f, padR = 24f;
         float pitch = Math.min(114f, Math.max(88f, (dw - 96f - L - SEP - R - padR) / Math.max(1, n)));
-        float dockW = L + n * pitch + SEP + R + padR;
+        float dockW = n > 0 ? (L + n * pitch + SEP + R + padR) : (L - 4f + 12f + R + padR);
         float dx0 = (dw - dockW) / 2f;
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.paint(th.glass));
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.stroke(th.glassBorder, 1.5f));
@@ -422,11 +422,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock:" + i, K_DOCK));
             itemX += pitch;
         }
-        if (n > 0) {
-            float sepX = itemX + 4f;
-            c.drawRect(sepX, dy0 + 34, sepX + 1.5f, dy0 + dockH - 34, Theme.paint(th.glassBorder));
-            itemX += SEP;
-        }
+        // Dock 分隔竖线与「全部应用」固定位始终保留：空 Dock 时也保持「│ 全部应用」结构
+        float sepX = n > 0 ? (itemX + 4f) : (dx0 + L - 4f);
+        c.drawRect(sepX, dy0 + 34, sepX + 1.5f, dy0 + dockH - 34, Theme.paint(th.glassBorder));
+        itemX = sepX + (n > 0 ? (SEP - 4f) : 12f);
         drawDockItem(c, "全部应用", null, "allapps", itemX, dy0 + (dockH - 120f) / 2f + 10f, true);
         hits.add(new Hit(itemX - 6, dy0 + 4, 108, 112, itemX, dy0 + 8, 96, 102, "dock_all", K_ALLAPPS));
         dockDropZone.set(dx0 - 12f, dy0 - 12f, dx0 + dockW + 12f, dy0 + dockH + 12f);
@@ -801,6 +800,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         setDrawerScrollPx(drawerScroll);
         Set<String> favPkgs = new HashSet<>();
         for (AppRepo.Item f : getFavsCached()) favPkgs.add(f.pkg);
+        Set<String> dockPkgs = new HashSet<>();
+        for (AppRepo.Item d : repo.dock) dockPkgs.add(d.pkg);
 
         // 像素级连续滚动：横屏 8 列、竖屏 4 列；已固定到首页常用的显示小钉角标
         int dcols = drawerCols();
@@ -822,12 +823,15 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 float x = gx + col * (cw + 14);
                 drawAppIcon(c, it, x + cw / 2 - iconSz / 2f, y + 4, iconSz, iconSz * 0.26f);
                 drawCenteredText(c, it.label, x + cw / 2, y + labelY, labelSz, th.textMain, false, cw - 4);
-                if (favPkgs.contains(it.pkg)) {
+                // 固定在「常用」= 蓝底小图钉；固定在「Dock」= 青蓝底 Dock 横栏图标（互斥，不会同时出现）
+                if (favPkgs.contains(it.pkg) || dockPkgs.contains(it.pkg)) {
+                    boolean isFavPin = favPkgs.contains(it.pkg);
                     float pcx = x + cw / 2f + iconSz * 0.46f, pcy = y + 12f;
                     float pr = port ? 14f : 11.5f;
-                    c.drawCircle(pcx, pcy, pr, Theme.paint(th.blue));
+                    int badgeBg = isFavPin ? th.blue : (th.dark ? 0xFF0E9F8C : 0xFF0D9488);
+                    c.drawCircle(pcx, pcy, pr, Theme.paint(badgeBg));
                     c.drawCircle(pcx, pcy, pr, Theme.stroke(Color.WHITE, 1.8f));
-                    Theme.drawIcon(c, "pin", pcx, pcy, port ? 19f : 15f, Color.WHITE);
+                    Theme.drawIcon(c, isFavPin ? "pin" : "dock", pcx, pcy, port ? 19f : 15f, Color.WHITE);
                 }
                 float ht = Math.max(y, gTop), hb = Math.min(y + rowStride - 4, gTop + vH);
                 if (hb > ht + 12) {

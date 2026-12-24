@@ -418,7 +418,8 @@ final class AppRepo {
             int pos = insertIndex < 0 ? dk.size() : Math.max(0, Math.min(insertIndex, dk.size()));
             dk.add(pos, pkg);
         } else {
-            int pos = insertIndex < 0 ? favs.size() : Math.max(0, Math.min(insertIndex, favs.size()));
+            // 默认插入到最前面（置顶即靠前），拖拽指定位置时按显式 insertIndex 插入
+            int pos = insertIndex < 0 ? 0 : Math.max(0, Math.min(insertIndex, favs.size()));
             favs.add(pos, pkg);
         }
         persistBoth(favs, dk);

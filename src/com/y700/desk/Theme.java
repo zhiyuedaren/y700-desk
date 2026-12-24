@@ -179,6 +179,13 @@ final class Theme {
                 c.drawArc(11, 22, 39, 50, 225, 90, false, st);
                 c.drawCircle(25, 36, 3.2f, fl);
                 break;
+            case "dock":
+                // Dock 标识：上方 3 个小方块 + 底部横栏
+                rr(c, 10, 13, 7, 7, 1.8f, fl);
+                rr(c, 21.5f, 13, 7, 7, 1.8f, fl);
+                rr(c, 33, 13, 7, 7, 1.8f, fl);
+                c.drawRoundRect(7, 29, 43, 39, 4.5f, 4.5f, st);
+                break;
             case "pin":
                 // 小图钉：顶帽 + 梯形钉头 + 钉尖
                 st.setStrokeWidth(5f);
