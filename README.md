@@ -1,0 +1,52 @@
+# y700-desk — Y700 专属桌面
+
+联想拯救者 Y700 四代（TB322FC，Android 15 / ZUXOS，KernelSU root）专属的桌面 App（计划包名 `com.y700.desk`），目标是替代系统默认桌面（HOME / SECONDARY_HOME），在一个干净、可控的环境里实现「主屏桌面 + 外接屏原生桌面 + 外接 App 直出与平板触控回显」。
+
+> **当前状态（2026-12-24）**：仓库初始化与前置研究成果互链阶段，**尚未编写正式代码**。
+
+## 1. 两个项目的关系（密不可分，必读）
+
+本项目不是从零开始，而是 [`y700-extend-cast`](https://github.com/zhiyuedaren/y700-extend-cast)（Y700 扩展投送）的**姊妹项目与后续桌面主线**：
+
+| | `y700-extend-cast`（老项目 / 产研底座） | `y700-desk`（本仓库 / 后续桌面主线） |
+|---|---|---|
+| **核心定位** | 投送技术验证与底层能力底座：虚拟屏镜像、物理屏直出、抓帧回显、跨屏触摸注入、ZUI 系统调研 | 替代默认桌面的独立桌面 App：简单桌面起步 → 接管外接屏桌面 → 外屏直出与平板触控联动 |
+| **包名** | `com.y700.probe` | `com.y700.desk`（计划） |
+| **本地目录** | `D:\WORK\Y700\module\y700-extend-cast`（相对本仓库 `../y700-extend-cast`） | `D:\WORK\Y700\module\y700-desk`（本仓库根目录） |
+| **远程仓库** | https://github.com/zhiyuedaren/y700-extend-cast （SSH：`git@github.com:zhiyuedaren/y700-extend-cast.git`） | https://github.com/zhiyuedaren/y700-desk （SSH：`git@github.com:zhiyuedaren/y700-desk.git`） |
+| **产物关系** | 保留全部已验证底层类、守护实现、调研文档与踩坑结论，持续作为**单一事实源**被引用 | 只复制/精简经过压测验证的最小代码内核（标明来源 commit），**不背旧 `MainActivity` 历史包袱**，独立编译、独立安装、独立演进 |
+
+**为什么必须保持两个项目强关联**：
+1. 老项目已经花费大量真机调试成本验证了「拉取式抓帧回显（60fps、App 崩溃不连累守护）」「跨屏触摸/按键注入（0~2ms）」「关旧开新+全屏 resize 兜底」「守护防双开互斥锁」等关键能力，直接继承可以避免重走弯路。
+2. 老项目也用真机实测证伪了多条看似可行的路（VD 镜像投 4K60 崩帧、跨进程 `lockHardwareCanvas` 画崩守护、用 `policy_control`/WMS 接口隐藏联想白条 `Taskbar_dp` 等 10 类方法无效），这些结论是**新项目架构选型的红线**，不能重复踩坑。
+3. 新桌面如果要接管外接屏，需要同时理解 `HOME` 与 `SECONDARY_HOME` 双类别、ZUI 双桌面包（`com.zui.launcher` 与 `com.zui.desktoplauncher`）以及手势 Quickstep 依赖，这些都已在老项目真机上做过基础探测。
+
+## 2. 新来者（人或 AI）阅读顺序
+
+1. **`AGENTS.md`** — 项目操作手册：硬约束、跨项目协作契约、工具链与真机纪律、绝对不能重踩的坑。
+2. **`docs/upstream-research.md`** — **前置研究成果与借鉴索引**：逐项列出老项目可复用的类、函数、守护协议与调研文档的本地路径 + GitHub 永久链接（精确到行号）+ 借鉴原因。
+3. **`docs/roadmap.md`** — **演进路线与桌面接管设计**：从 v0.1 简单桌面开始的分阶段计划、`HOME`/`SECONDARY_HOME` 接管原理、全面屏手势风险与一键恢复 ZUI 契约。
+4. **`docs/decisions/0001-desktop-as-default-launcher.md`** — **架构决策记录（ADR）**：记录为什么从老项目拆出独立默认桌面、为什么否决继续打补丁/强藏 ZUI Dock/回到 VD 镜像/全套重写等替代方案。
+
+## 2.1 当前仓库文件结构（初始化基线）
+
+```
+y700-desk/
+├── .gitignore                                  # 忽略构建产物、tmp 临时文件与 IDE 配置
+├── README.md                                   # 项目定位、双项目关系、文档导航
+├── AGENTS.md                                   # 给后续 AI 的强制操作手册（硬约束、跨仓契约、工具链与坑位红线）
+└── docs/
+    ├── upstream-research.md                    # 前置研究成果索引（老仓库本地路径 + GitHub 固定 commit 永久链接 + 借鉴原因）
+    ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
+    └── decisions/
+        └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
+```
+> 按用户当前指令，**本阶段不放任何代码**（不含 Java、bat、sh 或脚本文件），只建立文档与互链基线，等待下一步命令。
+
+## 3. 与老项目快速直达链接
+
+- 老仓库主页：https://github.com/zhiyuedaren/y700-extend-cast
+- 老仓库总交接说明：[README-交接.md](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/README-%E4%BA%A4%E6%8E%A5.md)（本地：`../y700-extend-cast/README-交接.md`）
+- 老仓库 AI 操作手册：[AGENTS.md](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/AGENTS.md)（本地：`../y700-extend-cast/AGENTS.md`）
+- 插线帧率根因与直出调研：[docs/扩展直出与插线帧率-调研测试交接.md](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/docs/%E6%89%A9%E5%B1%95%E7%9B%B4%E5%87%BA%E4%B8%8E%E6%8F%92%E7%BA%BF%E5%B8%A7%E7%8E%87-%E8%B0%83%E7%A0%94%E6%B5%8B%E8%AF%95%E4%BA%A4%E6%8E%A5.md)
+- 双屏投送设计（S1/S2 语义）：[docs/双屏投送设计-v1.md](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/docs/%E5%8F%8C%E5%B1%8F%E6%8A%95%E9%80%81%E8%AE%BE%E8%AE%A1-v1.md)

@@ -1,0 +1,70 @@
+# y700-desk · 项目操作手册（给所有后续编码 Agent / 开发者）
+
+> **开工前硬性要求**：你是第一次进入本仓库的话，**先读完本文件**，再按任务需要查阅 `docs/upstream-research.md` 中链接到的 `y700-extend-cast` 源码与调研文档。**禁止在没有查老项目既有结论的情况下，重造已经踩过坑或被验证失败的方案。**
+
+## 0. 项目身份与姊妹仓库（两个项目，前期密不可分）
+
+- 本仓库：**`y700-desk`**，Y700 专属桌面 App（计划包名 `com.y700.desk`），目标是作为系统默认桌面（`HOME` + 外接屏 `SECONDARY_HOME`）替代联想 ZUI 桌面，从简单桌面开始干净演进。
+- 前置姊妹项目：**`y700-extend-cast`**（Y700 扩展投送），包名 `com.y700.probe`，是本项目**核心投送、抓帧回显、跨屏注入、跨屏启动、守护进程和 ZUI 系统调研的唯一产研底座**。
+- **物理位置约定**：
+  - 本仓库：`D:\WORK\Y700\module\y700-desk`（远端 SSH `git@github.com:zhiyuedaren/y700-desk.git`，HTTPS https://github.com/zhiyuedaren/y700-desk ）
+  - 姊妹仓库（兄弟目录）：`D:\WORK\Y700\module\y700-extend-cast`（相对本仓库路径 `../y700-extend-cast`；远端 SSH `git@github.com:zhiyuedaren/y700-extend-cast.git`，HTTPS https://github.com/zhiyuedaren/y700-extend-cast ）
+  - 如果未来换机器导致 `../y700-extend-cast` 不存在：先按上面的 SSH 地址把 `y700-extend-cast` 克隆到同级目录（保持兄弟目录结构，相对链接才不会失效），再开始相关工作。
+
+## 1. 跨项目协作规则（必须遵守）
+
+1. **文档与结论共享（单一事实源）**：架构选型理由、ZUI 系统行为结论、性能瓶颈根因，以老仓库调研文档与本仓库 `docs/upstream-research.md` 互链引用为准；引用具体代码时优先带 commit SHA 的 GitHub 永久链接，避免文件移动后死链。
+2. **代码独立持有（不搞跨仓源码依赖，不用 git submodule）**：需要复用老项目的核心类（抓帧、拉帧会话、坐标映射等）时，**复制精简进本仓库 `com.y700.desk` 包结构**，去掉与本桌面无关的逻辑（旧 VD 创建、镜像 Presentation、输入法备份恢复、音频增强等），并在文件头注释写明：
+   `// 源自 y700-extend-cast @ <commit SHA>：<相对路径>（改动说明）`
+   这样做是为了让 `y700-desk` 单独 clone 就能完整构建、安装、运行，不受老仓库工作区脏改动影响。
+3. **守护互斥，绝不双守护并存**：
+   - 老项目的 root 守护通过写死路径的 FIFO `/data/user/0/com.y700.probe/files/inj.fifo` 通信，并用全局 `injDisp` 决定触摸发往哪块屏。
+   - 本项目的守护（未来实现时）计划放在独立类包/独立入口，**必须自带 `mkdir` 原子互斥锁**（继承老项目 `service.sh` 经验），并在部署/启动时检测旧守护 `Injector` 是否还在运行；两套守护同时存活会导致一次触摸被注入两次或 `injDisp` 互相覆盖。部署新守护前用明确脚本停掉旧守护（或切换开关），并在操作后确认 `pidof app_process` 只有 1 个。
+4. **双向同步索引**：如果老仓库的 `Injector` 协议、抓帧 Binder 接口（`y700vd` code 10）或调研结论发生变更，同步检查本仓库 `docs/upstream-research.md` 的映射表是否需要更新（行号锚点只保证到固定 commit，文字说明中的结论需保持最新）。
+
+## 2. 用户已确认的硬约束与产品方向（不要反复重问）
+
+1. **产品形态**：做一个全新的 Y700 默认桌面 App，逐步替代联想默认桌面，在可控环境迭代，不再往旧 `MainActivity` 和 ZUI 桌面上打补丁。当前阶段**从简单桌面开始**（v0.1 最小可用桌面），详见 `docs/roadmap.md`。
+2. **阶段路线（已拍板）**：
+   - v0.1 简单桌面 + 设为默认 HOME（含一键设为默认与一键恢复联想桌面兜底）；
+   - v0.2 接管外接屏桌面（`SECONDARY_HOME`），桌面原生渲染在外接屏上，验证 ZUI 白条 `Taskbar_dp` 随联想桌面退场而消失；
+   - v0.3 双屏联动：点图标直接在外接屏全屏打开 App；平板侧需要遥控显示器上的 App 时，再启用抓帧回显 + 触摸注入的「外屏监视器」模式。
+3. **主屏显示参数绝不改动**：平板内置屏固定 `3040×1904@440`，**严禁执行 `wm size` / `wm density` 修改**（也不要写 `settings` 改主屏显示参数）。
+4. **不改系统默认输入法**：保留用户的微信 / ZUI 自带输入法，不做自绘键盘、不在投送/桌面运行时切换默认 IME（`settings get secure default_input_method` 验收时应保持不变）。
+5. **安全内容与手动漫入**：不强行破坏 `FLAG_SECURE`；桌面/控制栏切换提供一键恢复联想默认桌面的能力，任何涉及 `HOME` 默认项、`pm disable`、`navigation_mode` 的修改都必须记录原值并可逆恢复。
+6. **UI 风格倾向**：延续用户认可的「石墨墨绿」视觉语言（青玉绿 `#4ADEA8` + 石墨深底），具体组件造型在新项目自行设计，不受旧 `CastChrome` 单行 194px 布局约束。
+
+## 3. 工具链与真机环境（继承自 y700-extend-cast，已验证可用）
+
+- **构建工具链**（统一在 `D:\dev\tools`，不要往项目里拷贝工具）：
+  - JDK 17：`D:\dev\tools\jdk17`（`JAVA_HOME`）
+  - Android SDK：`D:\dev\tools\android-sdk`（`ANDROID_HOME` / `ANDROID_SDK_ROOT`），`build-tools` 用 `35.0.0`
+  - adb：`D:\dev\tools\android-sdk\platform-tools\adb.exe`
+  - 老项目是无 Gradle 手写 `build.bat` + `javac` + `aapt2` + `d8` + `apksigner` 模式（参考 [老项目 build.bat 永久链接](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/probe/build.bat) 与 [README §4](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/README-%E4%BA%A4%E6%8E%A5.md#L252-L288)）。本项目 v0.1 也倾向采用无 Gradle 轻量构建，保持几秒出包、零外部依赖；如后续引入 Gradle 需与用户确认。
+- **真机连接**：平板 Wi-Fi adb `192.168.124.9:5555`（IP 可能变，先 `adb connect` + `adb devices` 确认；**严禁使用模拟器或错误设备**）。外接显示器 displayId 每次插拔/重启都可能变（今天实测出现过 137 / 139 / 141），**代码和测试脚本一律动态枚举获取，绝不写死**。
+- **Git Bash / Windows 命令坑（历史踩坑，务必记住）**：
+  1. `export MSYS_NO_PATHCONV=1` 时 `cmd //c ...` **不会执行 bat**（只打开空 cmd 窗口）。在 PowerShell 工具里构建最稳：用 `Start-Process -FilePath ".\probe\build.bat" -Wait -PassThru -RedirectStandardOutput ... -RedirectStandardError ...` 检查 `$p.ExitCode -eq 0` **且** stdout 含 `BUILD_OK`。不要用 `| tail` 管道掩盖编译失败。
+  2. Windows 版 `adb.exe push` 读不到 Git Bash 的 `/tmp/xxx.sh`；要 push 的临时脚本放到仓库 `tmp/` 下，push 后**务必 `rm` 清理设备端 `/data/local/tmp/` 临时脚本**。
+  3. 截图命令（PowerShell 重定向会损坏 PNG）：
+     `cmd /c "D:\dev\tools\android-sdk\platform-tools\adb.exe -s 192.168.124.9:5555 exec-out screencap -p > tmp_xxx.png"`；
+     多屏指定物理 displayId 抓屏（root 下）：`screencap -p -d <physicalDisplayId> /data/local/tmp/x.png`（物理 id 从 `dumpsys display` 查，同样不要写死）。截完先看文件大小 ≥10KB，图片超 4MB 时用 Pillow 缩成 JPG 再看图。
+  4. 通过 `su 0 -c '... nohup sh ... &'` 直接后台启动的脚本，在 `su` 退出时会被进程组清理杀掉；需要常驻的循环脚本必须用 `setsid ... </dev/null >/dev/null 2>&1 &` 脱离会话。
+  5. `toybox flock` 参数与 GNU 不完全一致（不支持 `-w`），跨进程互斥优先用**原子 `mkdir` 锁**（`mkdir /data/local/tmp/xxx.lock 2>/dev/null`）。
+
+## 4. 绝对不能重踩的坑（老项目实测结论摘要）
+
+详细出处与行号链接全部在 **`docs/upstream-research.md`**，这里只列红线：
+
+1. **不要做 VD 镜像二次搬运来投外接屏**：4K60 下 VD 二次合成把 SurfaceFlinger 单线程预算撑爆（3 屏串行 + `present` 等 vblank 10~15ms），导致 VD 掉档、预览出现 200ms~3s 卡顿空档。**第三方 App 要直接跑在物理外接屏 displayId 上（原生直出）**。
+2. **守护进程绝不持有 App 的 Surface 去 `lockHardwareCanvas` 画屏**：跨进程 Surface 失效触发 Skia `SkiaVulkanPipeline` 原生 SIGABRT，`try/catch` 拦不住，会把整个 root 守护打死（触摸、抓帧、系统命令全失效）。正确姿势是已验证的**拉取式（Pull）模型**：守护只调 `ScreenCapture.captureDisplay` 返回 `HardwareBuffer`，App 在自己进程里画自己的 `SurfaceView`（50 轮强杀/`kill -9`/Surface 抖动虐机压测 0 新 tombstone）。
+3. **跨屏启动 Activity 的 launchMode / taskAffinity 陷阱**：`singleTask` 且与主屏 Activity 相同 `taskAffinity` 时，`--display <extId>` 会把旧任务从原屏拉回来或塞进 ZUI 桌面任务下层（2026-12-24 实测 `ClockProbeActivity` 因此卡在 `INITIALIZING`）。跨屏 Activity 必须配**独立 `taskAffinity`**（或明确空串）+ 合适 `launchMode`（`singleTop` 或标准）+ 显式 `ActivityOptions.setLaunchDisplayId` / `--display`，并用 `am task resize` + `bounds` 复查兜底 ZUI freeform 小窗。
+4. **不要用 `policy_control` / WMS 接口 / CSDK / 透明窗 hide 去藏 ZUI 白条 `Taskbar_dp`**：10 类方法均已真机实测无效（完整清单见 `docs/upstream-research.md` 与下方索引链接）。正确路线是**替代外接屏 HOME，让 `com.zui.launcher` 不在外接屏当桌面从而不画 `Taskbar_dp`**（v0.2 实测验证）。
+5. **默认 HOME 与手势 Quickstep 陷阱**：平板当前为全面屏手势导航（`navigation_mode=2`），ZUI 手势上滑依赖联想桌面进程里的 Quickstep `TouchInteractionService`。把非 Quickstep 的本 App 设为默认 HOME 后，手势可能失效——v0.1 第一天必须实测并备好「切三键导航（恢复原值 `2`）或自带底栏 Home/Back/Recents」方案 + `restore_zui_home` 恢复脚本。
+6. **不猜测注入目标与生命周期**：注入触摸/鼠标/按键统一走守护 `injDisplay()` 目标；进入外屏会话才设置外接屏 id，退出控制台、FIFO 断开、App 异常退出时必须复位（老项目已在 FIFO `fifo closed` 分支加 `injDisp = -1` 兜底）。
+7. **状态栏归属区分**：外接屏顶部 `StatusBar141` 属 `com.android.systemui`（换桌面不会消失，高约 52px）；底部白色 Dock `Taskbar_dp` 属 `com.zui.launcher`（替代外接 HOME 后预期消失，待 v0.2 实测）。
+
+## 5. 进度汇报与 Git 纪律
+
+- 遵循老仓库《进度汇报制度》：连续工作超过 10 分钟发一条 ≤3 行简短进度；阶段节点（定位完 → 改完 → 构建完 → 验证完）顺手报；同一错误连续失败 2 次或卡在权限/环境问题上，停下来如实汇报现象、已尝试内容和所需协助，不闷头重试。
+- 每个阶段完成后：`git add <本任务改动的文件>` → `git commit` → `git pull --rebase`（有本地其他改动时加 `--autostash`）→ `git push`（SSH 已配好 443 端口可用）。只 add 本任务相关源码/文档，`tmp/`、`out/` 等已在 `.gitignore`。
+- 改动了行为、协议或默认桌面切换方式时，同步更新 `README.md`、本文件与 `docs/` 对应文档；涉及老仓库共享底层结论变化时，同步检查老仓库 `README-交接.md` / `AGENTS.md` 是否需要补注。
