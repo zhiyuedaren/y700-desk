@@ -34,4 +34,4 @@ Set-Location "D:\WORK\Y700\module\y700-desk"
   $ADB -s 192.168.124.9:5555 shell "su 0 -c 'sh /data/local/tmp/restore_lenovo_home.sh'"
   $ADB -s 192.168.124.9:5555 shell "su 0 -c 'rm -f /data/local/tmp/restore_lenovo_home.sh'"
   ```
-  该脚本会把 HOME 默认改回 `com.zui.launcher`、恢复 3 个联想副屏桌面 Activity 组件为 enable，并把手势导航（`navigation_mode=2` / `launcher_navigation_mode=2`）恢复（若参数加 `keep_nav` 则保留当前虚拟键导航）。脚本末尾会打印当前 role holder 供确认。
+  该脚本会先整包 `pm enable com.zui.launcher`（解除禁用外屏白条时做的整包 `disable-user`），再把 HOME 默认改回 `com.zui.launcher`、恢复 3 个联想副屏桌面 Activity 组件为 enable，并把手势导航（`navigation_mode=2` / `launcher_navigation_mode=2`）恢复（若参数加 `keep_nav` 则保留当前虚拟键导航）。脚本末尾会打印当前 role holder 供确认。

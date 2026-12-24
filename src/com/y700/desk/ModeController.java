@@ -175,6 +175,14 @@ final class ModeController {
         // 先试 root 静默恢复；若 App 未获 root（ZygiskSU 隐藏 su）则自动退到系统官方桌面选择弹窗，保证 100% 可恢复
         RootExec.Result probe = RootExec.run("echo ok", 1500);
         if (!probe.ok) {
+            boolean pkgDisabled = false;
+            try {
+                pkgDisabled = !app.getPackageManager().getApplicationInfo("com.zui.launcher", 0).enabled;
+            } catch (Throwable ignore) {}
+            if (pkgDisabled) {
+                if (sink != null) sink.toast("联想桌面已被整包禁用且本 App 无 root 解禁：请在电脑执行恢复脚本，或先给本 App 授予 root");
+                return;
+            }
             main.post(new Runnable() {
                 @Override public void run() {
                     try {
@@ -205,16 +213,19 @@ final class ModeController {
                 String origPc = sp.getString("orig_dp_pc", "1");
                 String origLast = sp.getString("orig_dp_last", "1");
                 StringBuilder cmd = new StringBuilder();
-                cmd.append("cmd role clear-role-holders --user 0 android.app.role.HOME; ");
-                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME com.zui.launcher; ");
+                // 必须先整包 pm enable com.zui.launcher：用户为彻底去掉 Taskbar_dp 曾整包 disable-user 联想桌面；
+                // 注意 pm enable 后系统会把 HOME role 自动还给联想桌面，随后再显式指定 role holder 顺序才稳
+                cmd.append("pm enable com.zui.launcher; ");
                 cmd.append("pm enable com.zui.launcher/.secondarydisplay.SecondaryDisplayLauncher; ");
                 cmd.append("pm enable com.zui.desktoplauncher/.secondarydisplay.SecondaryDisplayLauncher; ");
                 cmd.append("pm enable com.zui.desktoplauncher/.workmode.WorkLauncher; ");
+                cmd.append("cmd role clear-role-holders --user 0 android.app.role.HOME; ");
+                cmd.append("cmd role add-role-holder --user 0 android.app.role.HOME com.zui.launcher; ");
                 if (sp.getBoolean("mirror_touched", false)) {
                     cmd.append("settings put system zui_dp_display_pc_mode ").append(origPc).append("; ");
                     cmd.append("settings put system projection_mode_last_value ").append(origLast).append("; ");
                 }
-                cmd.append("am start -a android.intent.action.MAIN -c android.intent.category.HOME --display 0");
+                cmd.append("am start --display 0 -n com.zui.launcher/.drawer.NormalLauncher -a android.intent.action.MAIN -c android.intent.category.HOME");
                 RootExec.Result r = RootExec.run(cmd.toString(), 12000);
                 sp.edit().putBoolean("mirror_touched", false).putInt("output_state", ST_DAILY).putBoolean("control_ext", false).apply();
                 notifyAllMain();
