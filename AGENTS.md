@@ -34,7 +34,7 @@
 5. **安全内容与手动漫入**：不强行破坏 `FLAG_SECURE`；桌面/控制栏切换提供一键恢复联想默认桌面的能力，任何涉及 `HOME` 默认项、`pm disable`、`navigation_mode` 的修改都必须记录原值并可逆恢复。
 6. **UI 与输入设备硬约束（2026-12-24 UI v0.1.1 用户已拍板，详见 `docs/ui-design-v0.1.md`）**：
    - 色调：用户偏好白 + 蓝（浅色白蓝清透 `#2B6BFF` 主色，深色午夜海军蓝 `#5EA2FF`），深浅两套都提供；不再沿用老项目的青玉绿 `#4ADEA8`。
-   - 日常桌面形态：一屏主桌面（2行×5列常用图标 + 底部 Dock）+ 一键一层全应用抽屉（4行×8列 + 分类 + 搜索），不做多屏左右横翻。
+   - 日常桌面形态：一屏主桌面（2行×5列常用图标 + 底部 Dock）+ 一键一层全应用抽屉（6行×8列紧凑网格 48 个 + 分类 + 搜索，铺满高度不留底部大空白），不做多屏左右横翻。抽屉启动应用走 `activateHit` 的 `K_DRAWER` 分支（触屏点按与遥控 OK 共用，不能漏）。
    - **手柄 + 小米遥控器双支持，全 App 界面（含弹窗/设置）都必须支持方向键焦点导航**。
    - **情境式键位提示条**：只在检测到手柄或遥控器接入、且当前处于控制器模式（非 `touchMode`）时显示，两者都无绝不显示；**一旦手指触屏立即进入 `touchMode` 并同时隐藏提示条、焦点框（搜索框内也不显示键位提示）**，直到下一次手柄/遥控器有效按键再恢复。提示徽章随当前输入设备变（手柄画 `A/B/X/Y`，小米遥控器画 OK 圆钮/返回弯箭头/三横线/小房子图标，**遥控器模式下不显示手柄字母**）；两者同时接入时跟随最近一次按键的设备。
    - 小米遥控器键位：方向环移动焦点、OK=确认/打开、长按 OK=弹出该图标菜单（投到外屏/详情/固定）、返回(BACK)=逐级返回、房子(HOME)=回主屏顶层、三横线(MENU)=桌面设置（抽屉内=切分类）；**音量±保留系统音量不拦截、电源键和语音键不劫持**。
@@ -84,6 +84,7 @@
 7. **小米蓝牙语音遥控器实测键码**：设备名 `小米蓝牙语音遥控器 Keyboard`（`isExternal()=true`、`KEYBOARD_TYPE_NON_ALPHABETIC`、`src=0x101`，内核节点如 `/dev/input/event10` 需动态查 `getevent -pl`）。它的 OK 键内核码是 `KEY_ENTER(28)`（映射 Android `ENTER`，不是 353！），菜单键是 `KEY_COMPOSE(127)`（映射 `MENU`），返回 `KEY_BACK(158)`，主页 `KEY_HOMEPAGE(172)`。用 root `sendevent <节点>` 可模拟真实物理遥控器按键测试（虚拟 `input keyevent` 的 `device.isVirtual()` 为 true 会被输入追踪忽略）。
    - **安卓 `SOURCE_*` 陷阱**：`SOURCE_JOYSTICK = 0x1000010`、`SOURCE_GAMEPAD = 0x401` 是复合常量，禁止写 `(src & SOURCE_GAMEPAD) != 0` 判断手柄（会误判其他来源），必须 `(src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD`。
 8. **代码易踩坑备忘**：内层匿名类里 `toast(s)` 不写类名前缀会无限递归调用自身 `toast` 导致 `StackOverflowError`（必须写 `DeskView.this.toast(s)`）；自定义 `handleAction(String action)` 参数名避免叫 `act` 遮蔽成员 `Activity act`；弹窗 `lastHits` 必须在 `onDraw` 末尾同步更新供几何焦点移动和触摸命中共用。
+9. **状态栏隐藏与「非触摸按键轻微变暗」未解悬案（2026-12-24 实测）**：Android 15 下仅写旧 `setSystemUiVisibility(FULLSCREEN...)` 无法真正隐藏 `StatusBar`（会与我们右上角时间/电量重叠），必须用 `WindowInsetsController.hide(WindowInsets.Type.statusBars())` + `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`（保留下滑呼出）。**另有一未根除现象**：本 App 窗口在收到任意会退出系统触摸模式的按键（方向键/A/Tab，KEYCODE_UNKNOWN 不会）后，整屏画面被外部统一乘 0.878（等同盖一层 alpha≈0.122 的黑纱，状态栏自身不透明白字不受影响）。已排除：自家 Canvas 绘制（纯红 0xFFFF0000 方块画最后也变成 0xE00000）、软件绘制 `LAYER_TYPE_SOFTWARE`、View/父容器 alpha（全 1.0）、WMS `lp.alpha`/`setDimAmount(0)`、SF leaf layer alpha（65535）、刷新率（两态均 60Hz）、沉浸/FULLSCREEN/标准 fitSystemWindows 窗口标志、状态栏隐藏、无障碍开关、`FLAG_SHOW_WALLPAPER`、`NotificationShade`（无 surface）。同样按键下 `com.android.settings` 与联想 `com.zui.launcher` 均不变暗。后续若要根治需从父容器 leash 外部写值（如 LSPosed hook SF/WMS 事务或窗口 leash alpha/colorTransform）入手，不要在 View `onDraw` 里盲目找遮罩。
 
 ## 5. 进度汇报与 Git 纪律
 

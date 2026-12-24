@@ -73,9 +73,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private final Map<String, String> modalActions = new HashMap<>();
     private final RectF modalCard = new RectF();
 
-    private static final float ROW_STRIDE = 152f;
-    private static final float GRID_TOP = 160f;
-    private static final float GRID_VIEW_H = 4 * ROW_STRIDE;
+    private static final int VISIBLE_ROWS = 6;
+    private static final float ROW_STRIDE = 122f;
+    private static final float GRID_TOP = 122f;
+    private static final float GRID_VIEW_H = VISIBLE_ROWS * ROW_STRIDE;
     private static final float TOUCH_SLOP = 14f;
     private static final float BACK_SWIPE_MIN_DX = 110f;
 
@@ -506,21 +507,21 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private void drawDrawer(Canvas c, List<Hit> hits) {
         float dw = 1520f, dh = 952f;
         c.drawRect(0, 0, dw, dh, Theme.paint(th.glassStrong));
-        c.drawText("全部应用", 48, 118, Theme.text(30f, th.textMain, true));
+        c.drawText("全部应用", 48, 78, Theme.text(28f, th.textMain, true));
 
-        float sx = 250, sy = 82, sw = 450, sh = 48;
-        rr(c, sx, sy, sw, sh, 24, Theme.paint(th.glass));
-        rr(c, sx, sy, sw, sh, 24, Theme.stroke(th.glassBorder, 1.5f));
-        Theme.drawIcon(c, "search", sx + 26, sy + 24, 22, th.textFaint);
+        float sx = 240, sy = 40, sw = 440, sh = 44;
+        rr(c, sx, sy, sw, sh, 22, Theme.paint(th.glass));
+        rr(c, sx, sy, sw, sh, 22, Theme.stroke(th.glassBorder, 1.5f));
+        Theme.drawIcon(c, "search", sx + 25, sy + 22, 20, th.textFaint);
         String searchKeyTip = (tracker.hasAny() && !tracker.touchMode)
                 ? ("（" + (tracker.activeType == InputTracker.REMOTE ? "OK 键" : "X 键") + "也可打开）") : "";
         String stext = searchQuery.isEmpty()
                 ? ("点击搜索应用名称" + searchKeyTip)
                 : ("搜索：" + searchQuery + "（点按清除）");
-        c.drawText(stext, sx + 48, sy + 30, Theme.text(15f, th.textFaint, false));
+        c.drawText(stext, sx + 46, sy + 28, Theme.text(14.5f, th.textFaint, false));
         hits.add(new Hit(sx, sy, sw, sh, sx, sy, sw, sh, "search", K_CAT));
 
-        // 右侧对齐分类标签
+        // 右侧对齐分类标签（与搜索框同一顶行）
         float[] cws = new float[CATS.length];
         float totalCw = 0;
         for (int i = 0; i < CATS.length; i++) {
@@ -532,22 +533,22 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         for (int i = 0; i < CATS.length; i++) {
             boolean on = i == drawerCat;
             Paint p = Theme.text(14f, on ? th.blueStrong : th.textSub, on);
-            rr(c, cx, 90, cws[i], 32, 16, Theme.paint(on ? th.blueSoft : th.glass));
-            c.drawText(CATS[i], cx + 15, 111, p);
-            hits.add(new Hit(cx, 84, cws[i], 44, cx, 86, cws[i], 40, "cat:" + i, K_CAT));
+            rr(c, cx, sy + 5, cws[i], 34, 17, Theme.paint(on ? th.blueSoft : th.glass));
+            c.drawText(CATS[i], cx + 15, sy + 27, p);
+            hits.add(new Hit(cx, sy, cws[i], 44, cx, sy + 2, cws[i], 40, "cat:" + i, K_CAT));
             cx += cws[i] + 10;
         }
 
         drawerCache = filterApps();
         setDrawerScrollPx(drawerScroll);
 
-        // 像素级连续滚动：裁剪在 4 行可视视口内，首行偏移支持半行丝滑过渡
+        // 像素级连续滚动：6 行×8 列紧凑铺满可视区，首行偏移支持半行丝滑过渡
         float gx = 48, cw = (dw - 96 - 7 * 14) / 8f;
         c.save();
         c.clipRect(0, GRID_TOP, dw, GRID_TOP + GRID_VIEW_H);
         int firstVisRow = (int) Math.floor(drawerScroll / ROW_STRIDE);
         float yOff = drawerScroll - firstVisRow * ROW_STRIDE;
-        for (int r = 0; r < 5; r++) {
+        for (int r = 0; r <= VISIBLE_ROWS; r++) {
             int rowIdx = firstVisRow + r;
             float y = GRID_TOP + r * ROW_STRIDE - yOff;
             for (int col = 0; col < 8; col++) {
@@ -556,11 +557,11 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 if (y > GRID_TOP + GRID_VIEW_H) break;
                 AppRepo.Item it = drawerCache.get(globalIdx);
                 float x = gx + col * (cw + 14);
-                drawAppIcon(c, it, x + cw / 2 - 32, y + 10, 64, 18);
-                drawCenteredText(c, it.label, x + cw / 2, y + 104, 15.5f, th.textMain, false, cw - 4);
-                float ht = Math.max(y, GRID_TOP), hb = Math.min(y + ROW_STRIDE - 6, GRID_TOP + GRID_VIEW_H);
+                drawAppIcon(c, it, x + cw / 2 - 28, y + 6, 56, 16);
+                drawCenteredText(c, it.label, x + cw / 2, y + 92, 14.5f, th.textMain, false, cw - 4);
+                float ht = Math.max(y, GRID_TOP), hb = Math.min(y + ROW_STRIDE - 4, GRID_TOP + GRID_VIEW_H);
                 if (hb > ht + 12) {
-                    hits.add(new Hit(x, ht, cw, hb - ht, x + 4, y, cw - 8, ROW_STRIDE - 12, "drawer:" + globalIdx, K_DRAWER));
+                    hits.add(new Hit(x, ht, cw, hb - ht, x + 4, y, cw - 8, ROW_STRIDE - 8, "drawer:" + globalIdx, K_DRAWER));
                 }
             }
         }
@@ -570,7 +571,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     }
 
     private int drawerMaxFirstRow() {
-        return Math.max(0, (drawerCache.size() + 7) / 8 - 4);
+        return Math.max(0, (drawerCache.size() + 7) / 8 - VISIBLE_ROWS);
     }
 
     private float drawerMaxScroll() {
@@ -1121,7 +1122,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             int idx = Integer.parseInt(focusKey.substring(7));
             int row = idx / 8;
             int baseFirst = Math.max(0, Math.min(drawerMaxFirstRow(), drawerFirstRow));
-            if ("down".equals(dir) && row >= baseFirst + 3 && idx + 8 < drawerCache.size()) {
+            if ("down".equals(dir) && row >= baseFirst + (VISIBLE_ROWS - 1) && idx + 8 < drawerCache.size()) {
                 int nextFirst = Math.min(drawerMaxFirstRow(), baseFirst + 1);
                 animateDrawerToRow(nextFirst);
                 focusKey = "drawer:" + Math.min(drawerCache.size() - 1, idx + 8);
@@ -1190,6 +1191,16 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                         if (isExternal) launchItemOnExt(it, host.getWindowManager().getDefaultDisplay().getDisplayId());
                         else launchItem(it);
                     }
+                }
+                break;
+            }
+            case K_DRAWER: {
+                int idx = Integer.parseInt(h.key.substring(7));
+                if (drawerCache == null || drawerCache.isEmpty()) drawerCache = filterApps();
+                if (idx >= 0 && idx < drawerCache.size()) {
+                    AppRepo.Item it = drawerCache.get(idx);
+                    if (isExternal) launchItemOnExt(it, host.getWindowManager().getDefaultDisplay().getDisplayId());
+                    else launchItem(it);
                 }
                 break;
             }

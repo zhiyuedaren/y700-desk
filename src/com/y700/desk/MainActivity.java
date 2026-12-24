@@ -115,9 +115,23 @@ public class MainActivity extends Activity {
 
     void applyImmersive() {
         try {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View_S_STABLE | View_S_LAYOUT_FULL | View_S_LAYOUT_HIDE_NAV
-                            | View_S_FULLSCREEN | View_S_HIDE_NAV | View_S_IMMERSIVE);
+            Window w = getWindow();
+            if (Build.VERSION.SDK_INT >= 30) {
+                // 用 WindowInsetsController 真正收起顶部状态栏，避免与桌面右上角电量/时间重叠；
+                // 顶部下滑仍可呼出临时状态栏；不改动系统 navigation_mode 等手势导航设置。
+                w.getDecorView().setSystemUiVisibility(0);
+                w.setStatusBarColor(0x00000000);
+                w.setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController ic = w.getInsetsController();
+                if (ic != null) {
+                    ic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    ic.hide(android.view.WindowInsets.Type.statusBars());
+                }
+            } else {
+                w.getDecorView().setSystemUiVisibility(
+                        View_S_STABLE | View_S_LAYOUT_FULL | View_S_LAYOUT_HIDE_NAV
+                                | View_S_FULLSCREEN | View_S_HIDE_NAV | View_S_IMMERSIVE);
+            }
         } catch (Throwable ignored) { }
     }
 
