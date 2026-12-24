@@ -153,13 +153,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         setFocusable(false);
         setFocusableInTouchMode(false);
         refreshTheme();
-        focusKey = isExternal ? "edock:0" : "grid:0";
+        focusKey = isExternal ? "dock:0" : "grid:0";
     }
 
     void setExternalMode(boolean ext) {
         if (this.isExternal != ext) {
             this.isExternal = ext;
-            focusKey = ext ? "edock:0" : "grid:0";
+            focusKey = ext ? "dock:0" : "grid:0";
             drawerOpen = false;
             popup = POP_NONE;
         }
@@ -192,7 +192,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         removeCallbacks(portFavAnimFrame);
         portFavScroll = 0f;
         popup = POP_NONE;
-        focusKey = isExternal ? "edock:0" : "grid:0";
+        focusKey = isExternal ? "dock:0" : "grid:0";
         invalidate();
     }
 
@@ -705,27 +705,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
         boolean extDockOn = Store.extDock(host);
         float dockH = 146f, dockTop = dh - 48 - dockH;
-        float dockW = 904f, dx0 = (dw - dockW) / 2f;
         if (extDockOn) {
-            rr(c, dx0, dockTop, dockW, dockH, 40, Theme.paint(th.glass));
-            rr(c, dx0, dockTop, dockW, dockH, 40, Theme.stroke(th.glassBorder, 1.5f));
-            AppRepo.Item[] five = extDockFive();
-            float ix = dx0 + 38;
-            for (int i = 0; i < 5; i++) {
-                AppRepo.Item it = five[i];
-                if (it != null) {
-                    drawAppIcon(c, it, ix + 22, dockTop + 18, 68, 19);
-                    drawCenteredText(c, it.label, ix + 56, dockTop + 110, 18, th.textMain, false, 108);
-                }
-                hits.add(new Hit(ix - 6, dockTop + 8, 124, 130, ix + 4, dockTop + 8, 104, 124, "edock:" + i, K_DOCK));
-                ix += 112 + 28;
-            }
-            c.drawRect(ix + 4, dockTop + 40, ix + 6, dockTop + 104, Theme.paint(th.glassBorder));
-            ix += 26;
-            rr(c, ix + 22, dockTop + 18, 68, 68, 19, Theme.paint(th.blueSoft));
-            Theme.drawIcon(c, "allapps", ix + 56, dockTop + 52, 42, th.blue);
-            drawCenteredText(c, "全部", ix + 56, dockTop + 110, 18, th.blue, true, 108);
-            hits.add(new Hit(ix - 6, dockTop + 8, 124, 130, ix + 4, dockTop + 8, 104, 124, "edock_all", K_ALLAPPS));
+            drawExtDock(c, hits, dw, dockTop, dockH);
         }
 
         if (tracker.hasAny() && !tracker.touchMode) {
@@ -737,21 +718,49 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private String standbyMessage(boolean onExternal) {
         boolean gp = tracker.activeType == InputTracker.GAMEPAD;
-        String keyName = gp ? "Select" : "长按≡";
-        if (onExternal) return "手柄/遥控正在操控平板  ·  按 " + keyName + " 切到外屏桌面";
-        return "手柄/遥控正在操控外屏  ·  按 " + keyName + " 切回平板桌面";
+        String keyTip = gp ? "按 Select" : "长按 ≡ 菜单键";
+        if (onExternal) return "手柄/遥控正在操控平板  ·  " + keyTip + " 切到外屏桌面";
+        return "手柄/遥控正在操控外屏  ·  " + keyTip + " 切回平板桌面";
     }
 
-    private AppRepo.Item[] extDockFive() {
-        AppRepo.Item[] out = new AppRepo.Item[5];
+    /** 外屏 Dock 当前阶段与主屏 Dock 完全同步（同一 repo.dock 数据源 + 相同固定尾区）；后续若需外屏独立配置再单独拆数据源。 */
+    private void drawExtDock(Canvas c, List<Hit> hits, float dw, float dockTop, float dockH) {
         List<AppRepo.Item> dk = repo.dock;
-        if (dk.size() > 0) out[0] = dk.get(0);
-        if (dk.size() > 1) out[1] = dk.get(1);
-        List<AppRepo.Item> fav = getFavsCached();
-        if (fav.size() > 0) out[2] = fav.get(0);
-        if (fav.size() > 1) out[3] = fav.get(1);
-        if (dk.size() > 3) out[4] = dk.get(3);
-        return out;
+        int n = dk.size();
+        float padL = 32f, padR = 28f, slotMax = 140f, slotMin = 96f;
+        float slot = n > 0 ? Math.min(slotMax, Math.max(slotMin, (dw - 380f - padL - padR) / (n + 2f))) : slotMax;
+        float sepOffset = padL + n * slot + 14f;
+        float fix1Off = sepOffset + 14f;
+        float fix2Off = fix1Off + slot;
+        float dockW = fix2Off + slot + padR;
+        float dx0 = (dw - dockW) / 2f;
+        rr(c, dx0, dockTop, dockW, dockH, 40, Theme.paint(th.glass));
+        rr(c, dx0, dockTop, dockW, dockH, 40, Theme.stroke(th.glassBorder, 1.5f));
+        float itemX = dx0 + padL;
+        for (int i = 0; i < n; i++) {
+            AppRepo.Item it = dk.get(i);
+            drawExtDockItem(c, it.label, it, null, itemX, dockTop, slot);
+            hits.add(new Hit(itemX, dockTop + 6, slot, dockH - 12, itemX + 8, dockTop + 8, slot - 16, dockH - 16, "dock:" + i, K_DOCK));
+            itemX += slot;
+        }
+        c.drawRect(dx0 + sepOffset, dockTop + 32, dx0 + sepOffset + 1.5f, dockTop + dockH - 32, Theme.paint(th.glassBorder));
+        float fix1X = dx0 + fix1Off, fix2X = dx0 + fix2Off;
+        drawExtDockItem(c, "全部应用", null, "allapps", fix1X, dockTop, slot);
+        hits.add(new Hit(fix1X, dockTop + 6, slot, dockH - 12, fix1X + 8, dockTop + 8, slot - 16, dockH - 16, "dock_all", K_ALLAPPS));
+        drawExtDockItem(c, "桌面设置", null, "settings", fix2X, dockTop, slot);
+        hits.add(new Hit(fix2X, dockTop + 6, slot, dockH - 12, fix2X + 8, dockTop + 8, slot - 16, dockH - 16, "dock_settings", K_SETTINGS));
+    }
+
+    private void drawExtDockItem(Canvas c, String label, AppRepo.Item it, String customGlyph, float x, float y, float w) {
+        float ix = x + (w - 64f) / 2f;
+        if (customGlyph != null) {
+            rr(c, ix, y + 20, 64, 64, 18, Theme.paint(th.blueSoft));
+            Theme.drawIcon(c, customGlyph, ix + 32, y + 52, 38, th.blue);
+            drawCenteredText(c, label, x + w / 2f, y + 118, 17f, th.blue, true, w - 8);
+        } else {
+            drawAppIcon(c, it, ix, y + 20, 64, 16);
+            drawCenteredText(c, label, x + w / 2f, y + 118, 17f, th.textMain, false, w - 8);
+        }
     }
 
     // ==================== 抽屉 ====================
@@ -1421,7 +1430,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     void closePopup() {
         popup = POP_NONE;
         restoreConfirmUntil = 0;
-        focusKey = savedFocusKey != null ? savedFocusKey : (isExternal ? "edock:0" : "grid:0");
+        focusKey = savedFocusKey != null ? savedFocusKey : (isExternal ? "dock:0" : "grid:0");
         invalidate();
     }
 
@@ -1429,7 +1438,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         drawerOpen = false;
         resetDrawerScroll();
         focusKey = (savedFocusKey != null && !savedFocusKey.startsWith("drawer:"))
-                ? savedFocusKey : (isExternal ? "edock:0" : "grid:0");
+                ? savedFocusKey : (isExternal ? "dock:0" : "grid:0");
         invalidate();
     }
 
@@ -1532,7 +1541,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 invalidate();
                 break;
             case K_DOCK: {
-                int i = Integer.parseInt(h.key.substring(5));
+                int i = Integer.parseInt(h.key.substring(h.key.indexOf(':') + 1));
                 List<AppRepo.Item> dk = repo.dock;
                 if (i >= 0 && i < dk.size()) {
                     AppRepo.Item it = dk.get(i);

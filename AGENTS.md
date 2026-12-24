@@ -41,6 +41,7 @@
    - 小米遥控器键位：方向环移动焦点、OK=确认/打开、长按 OK=弹出该图标菜单（投到外屏/详情/固定）、返回(BACK)=逐级返回、房子(HOME)=回主屏顶层、三横线(MENU)=桌面设置（抽屉内=切分类）；**音量±保留系统音量不拦截、电源键和语音键不劫持**。
    - 扩展模式外屏：**默认显示底部悬浮 Dock**，桌面设置里提供开关可隐藏（关掉且无手柄遥控时即纯壁纸骨架）；桌面状态机预留 `0` 日用 / `1` 插线镜像 / `2` 插线扩展三态切换入口。
    - **双屏操控归属（controlTarget，v0.1.2 用户要求）**：扩展模式下手柄/遥控的方向键只作用于「当前操控屏」（`tablet` 或 `ext`）。当前操控屏画焦点框 + 提示条（带「● 当前操控：xx」徽章和切换快捷键提示）；非操控屏**不画焦点框**，显示虚线「待接管胶囊」提示按哪个键切过来。切换快捷键默认候选：手柄 `Select`（`BUTTON_SELECT=109`）或 LB+RB、遥控器**长按 ≡ 菜单键**（不要用双击 HOME，系统会拦截）；均做成可配置设置项。拔线/退出扩展时若操控在外屏必须自动退回平板；手指触屏直接操作所在屏且不抢手柄/遥控归属，但触屏期间同样收起提示条与待接管胶囊（按任意手柄/遥控有效键恢复）；无手柄/遥控接入时两种提示都不显示。抽屉触屏滚动为像素级跟手 + `OverScroller` 松手惯性（`postOnAnimation` 跟 vsync，禁止退回整行跳变），并支持右往左横滑返回（与纵向滚动按位移方向提前锁定分流）。
+     - **2026-12-24 控制权路由修复实测**：`MainActivity.resolveTargetInstance` 改为以「外接屏在线 + `DeskBus.activityOn(extId)` 实例存在 + `control_ext=true`」为准，**不再硬卡 `mc.state()==ST_EXTEND`**（本 App 已是 `SECONDARY_HOME`，外屏桌面会被系统直接拉起而此时 `output_state` 常为 `0`，旧逻辑导致切了 `control_ext` 方向键仍全发回平板）。`toggleControlExt` 切到外屏时：实例已存在则 `moveTaskToFront` 提到外屏前台并重新 `applyImmersive()`；实例不存在则置 `output_state=ST_EXTEND` 并拉起外屏桌面。**外屏 Dock 当前阶段与主屏 `repo.dock` 同步**（`drawExtDock`：完整 `repo.dock` + 分隔竖线 + 全部应用 + 桌面设置，key 统一 `dock:i`；禁止再写 `extDockFive` 混装 `favs`，`K_DOCK` 解析统一用 `substring(indexOf(':')+1)`），后续再按用户要求拆独立外屏 Dock 配置。
 
 ## 3. 工具链与真机环境（继承自 y700-extend-cast，已验证可用）
 

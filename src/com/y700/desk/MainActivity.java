@@ -230,9 +230,11 @@ public class MainActivity extends Activity {
     static MainActivity resolveTargetInstance(Context appCtx) {
         ModeController mc = ModeController.get(appCtx);
         int extId = mc.extDisplayId();
-        if (mc.state() == ModeController.ST_EXTEND && extId > 0 && Store.controlExt(appCtx)) {
+        // 以「外屏桌面实例实际在线」为准，不强制要求 output_state==ST_EXTEND
+        //（SECONDARY_HOME 被系统直接拉起时 output_state 可能仍为 ST_DAILY，外屏桌面同样应可接管）。
+        if (extId > 0 && Store.controlExt(appCtx)) {
             MainActivity sub = DeskBus.activityOn(extId);
-            if (sub != null) return sub;
+            if (sub != null && !sub.isFinishing()) return sub;
         }
         MainActivity main = DeskBus.mainActivity();
         return main;

@@ -405,11 +405,34 @@ final class ModeController {
     }
 
     void toggleControlExt(final ToastSink sink) {
-        boolean has = extDisplayId() >= 0;
+        final int extId = extDisplayId();
+        boolean has = extId >= 0;
         boolean next = has ? !Store.controlExt(app) : false;
         Store.sp(app).edit().putBoolean("control_ext", next).apply();
+        if (next && has) {
+            MainActivity sub = DeskBus.activityOn(extId);
+            if (sub == null || sub.isFinishing()) {
+                // 外屏还没跑我们的桌面（例如停在联想副屏桌面）：写入扩展态并拉起外屏桌面
+                Store.sp(app).edit().putInt("output_state", ST_EXTEND).apply();
+                launchSecondaryDesk(DeskBus.mainActivity());
+            } else {
+                // 外屏桌面实例已存在（含 SECONDARY_HOME 直接拉起、output_state 仍为 0 的情况）：
+                // 把外屏桌面任务提到外屏前台并重新申请隐藏导航栏，避免控制权切过去但屏幕被其他 App 盖住
+                bringTaskToFront(sub);
+                main.post(new Runnable() { @Override public void run() { sub.applyImmersive(); } });
+            }
+        }
         notifyAllMain();
         if (sink != null) sink.toast(!has ? "未连接外接屏，操控保持在平板桌面" : (next ? "手柄/遥控操控已切到外屏桌面" : "手柄/遥控操控已切回平板桌面"));
+    }
+
+    private void bringTaskToFront(Activity act) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) am.moveTaskToFront(act.getTaskId(), android.app.ActivityManager.MOVE_TASK_WITH_HOME);
+        } catch (Throwable t) {
+            android.util.Log.w("Y700Desk", "moveTaskToFront fail " + t);
+        }
     }
 
     // ====== 有线投屏控制项：声音 / 方位 / 分辨率 ======
