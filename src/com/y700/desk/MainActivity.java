@@ -104,6 +104,26 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { Log.w(TAG, "dbg receiver reg fail " + t); }
 
         Log.i(TAG, "MainActivity onCreate displayId=" + displayId + " isExternal=" + (displayId != 0) + " state=" + mc.state());
+        HomeKeyMonitor.ensureStartedAsync(this);
+    }
+
+    /** 供无障碍强绑定房子键调用：把本屏桌面任务提到前台并复位到主屏顶层（不触发 freeform、不走 SECONDARY_HOME 解析）。 */
+    void bringHomeOnThisDisplay() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    applyImmersive();
+                    if (view != null) view.resetToHome();
+                    android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                    if (am != null) {
+                        int tid = getTaskId();
+                        for (android.app.ActivityManager.AppTask t : am.getAppTasks()) {
+                            if (t.getTaskInfo() != null && t.getTaskInfo().id == tid) { t.moveToFront(); break; }
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        });
     }
 
     private int currentDisplayId() {

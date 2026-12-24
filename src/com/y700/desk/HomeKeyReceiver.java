@@ -1,0 +1,36 @@
+package com.y700.desk;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+
+/** 接收 HomeKeyDaemon 的房子键广播：确保目标屏桌面回到主屏顶层（关抽屉/弹窗、复位滚动与焦点）。 */
+public class HomeKeyReceiver extends BroadcastReceiver {
+    @Override public void onReceive(final Context context, Intent intent) {
+        if (intent == null || !"com.y700.desk.action.HOME_RESET".equals(intent.getAction())) return;
+        final int displayId = intent.getIntExtra("displayId", 0);
+        runOnMain(new Runnable() {
+            @Override public void run() { resetOrLaunch(context, displayId, 0); }
+        });
+    }
+
+    private void resetOrLaunch(Context context, int displayId, final int attempt) {
+        MainActivity target = DeskBus.activityOn(displayId);
+        if (target != null) {
+            target.bringHomeOnThisDisplay();
+        } else if (attempt < 3) {
+            // 刚由守护 am start 拉起，实例尚未注册进 DeskBus：稍后重试，若已在前台无需再强拉
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() { resetOrLaunch(context, displayId, attempt + 1); }
+            }, 350L);
+        } else {
+            ModeController.get(context).launchHomeOnDisplay(displayId);
+        }
+    }
+
+    private static void runOnMain(Runnable r) {
+        new Handler(Looper.getMainLooper()).post(r);
+    }
+}

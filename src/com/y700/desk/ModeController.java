@@ -321,6 +321,32 @@ final class ModeController {
         }, 1300);
     }
 
+    /** 目标屏实例不在线时由强绑定房子键调用：显式组件 + windowingMode 1 在该屏拉起全屏桌面（绝不弹 Resolver）。 */
+    void launchHomeOnDisplay(final int displayId) {
+        io.execute(new Runnable() {
+            @Override public void run() {
+                RootExec.Result probe = RootExec.run("echo ok", 1500);
+                if (probe.ok) {
+                    RootExec.run("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN", 8000);
+                } else {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                MainActivity base = DeskBus.mainActivity();
+                                if (base == null) return;
+                                Intent it = new Intent(base, MainActivity.class);
+                                it.setAction(Intent.ACTION_MAIN);
+                                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(displayId);
+                                base.startActivity(it, opt.toBundle());
+                            } catch (Throwable ignored) { }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
     private void javaLaunchSecondaryNoBounds(int extId, Activity fromActivity) {
         try {
             Activity base = fromActivity != null ? fromActivity : DeskBus.mainActivity();

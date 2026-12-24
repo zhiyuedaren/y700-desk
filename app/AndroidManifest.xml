@@ -49,6 +49,14 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".HomeKeyReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.y700.desk.action.HOME_RESET" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".DeskA11yService"
             android:exported="true"
