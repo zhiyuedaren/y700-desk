@@ -311,6 +311,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        // 全局兜底：无论触摸落在桌面哪个区域或弹窗上，一旦手指触屏立即切触屏模式并收起情境提示条
+        tracker.noteMotion(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         tracker.noteMotion(event);
         int src = event.getSource();

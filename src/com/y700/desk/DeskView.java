@@ -18,7 +18,9 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.widget.OverScroller;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -71,9 +73,17 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private final Map<String, String> modalActions = new HashMap<>();
     private final RectF modalCard = new RectF();
 
+    private static final float ROW_STRIDE = 152f;
+    private static final float GRID_TOP = 160f;
+    private static final float GRID_VIEW_H = 4 * ROW_STRIDE;
+    private static final float TOUCH_SLOP = 14f;
+    private static final float BACK_SWIPE_MIN_DX = 110f;
+
     private boolean drawerOpen = false;
     private int drawerCat = 0;
     private int drawerFirstRow = 0;
+    private float drawerScroll = 0f;
+    private final OverScroller drawerScroller;
     private String searchQuery = "";
     private List<AppRepo.Item> drawerCache = new ArrayList<>();
 
@@ -84,8 +94,9 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private String toastText = "";
     private long toastUntil = 0;
 
-    private float downX, downY;
-    private int downFirstRow = 0;
+    private float downX, downY, lastTouchX, lastTouchY;
+    private int touchAxis = 0; // 0 未锁定方向, 1 纵向像素滚动, 2 右往左横滑返回
+    private VelocityTracker velTracker = null;
     private Hit downHit = null;
     private boolean touchMoved = false, longTouchFired = false;
 
@@ -112,6 +123,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         this.mc = ModeController.get(act);
         this.tracker = InputTracker.get(act);
         this.repo = MainActivity.sharedRepo(act);
+        this.drawerScroller = new OverScroller(act);
         setFocusable(true);
         setFocusableInTouchMode(false);
         refreshTheme();
@@ -132,11 +144,15 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if (th == null || th.dark != dark) th = new Theme(dark);
     }
 
-    void cleanup() { h.removeCallbacks(touchLongTask); }
+    void cleanup() {
+        h.removeCallbacks(touchLongTask);
+        removeCallbacks(scrollAnimFrame);
+        drawerScroller.abortAnimation();
+    }
 
     void resetToHome() {
         drawerOpen = false;
-        drawerFirstRow = 0;
+        resetDrawerScroll();
         popup = POP_NONE;
         focusKey = isExternal ? "edock:0" : "grid:0";
         invalidate();
@@ -432,7 +448,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         Calendar cal = Calendar.getInstance();
         c.drawText(tf.format(cal.getTime()), 110, 218, Theme.text(128f, th.textMain, false));
         String date = (cal.get(Calendar.MONTH) + 1) + "月" + cal.get(Calendar.DAY_OF_MONTH) + "日  " + WEEK[cal.get(Calendar.DAY_OF_WEEK) - 1];
-        String ctrlSub = tracker.hasAny() ? (isControlledScreen() ? "  ·  手柄/遥控操控中" : "  ·  手柄/遥控在平板") : "";
+        String ctrlSub = (tracker.hasAny() && !tracker.touchMode) ? (isControlledScreen() ? "  ·  手柄/遥控操控中" : "  ·  手柄/遥控在平板") : "";
         c.drawText(date + "  ·  扩展桌面" + ctrlSub, 110, 274, Theme.text(32f, th.textSub, false));
 
         boolean extDockOn = Store.extDock(host);
@@ -460,7 +476,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             hits.add(new Hit(ix - 6, dockTop + 8, 124, 130, ix + 4, dockTop + 8, 104, 124, "edock:5", K_DOCK));
         }
 
-        if (tracker.hasAny()) {
+        if (tracker.hasAny() && !tracker.touchMode) {
             float hintY = extDockOn ? (dockTop - 48) : (dh - 64);
             if (isControlledScreen()) drawExtControlledHint(c, dw / 2f, hintY);
             else drawStandbyText(c, standbyMessage(true), dw / 2f, hintY, true);
@@ -496,8 +512,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         rr(c, sx, sy, sw, sh, 24, Theme.paint(th.glass));
         rr(c, sx, sy, sw, sh, 24, Theme.stroke(th.glassBorder, 1.5f));
         Theme.drawIcon(c, "search", sx + 26, sy + 24, 22, th.textFaint);
+        String searchKeyTip = (tracker.hasAny() && !tracker.touchMode)
+                ? ("（" + (tracker.activeType == InputTracker.REMOTE ? "OK 键" : "X 键") + "也可打开）") : "";
         String stext = searchQuery.isEmpty()
-                ? ("点击搜索应用名称（" + (tracker.activeType == InputTracker.REMOTE ? "OK 键" : "X 键") + "也可打开）")
+                ? ("点击搜索应用名称" + searchKeyTip)
                 : ("搜索：" + searchQuery + "（点按清除）");
         c.drawText(stext, sx + 48, sy + 30, Theme.text(15f, th.textFaint, false));
         hits.add(new Hit(sx, sy, sw, sh, sx, sy, sw, sh, "search", K_CAT));
@@ -521,26 +539,78 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         }
 
         drawerCache = filterApps();
-        int totalRows = (drawerCache.size() + 7) / 8;
-        int maxFirst = Math.max(0, totalRows - 4);
-        if (drawerFirstRow > maxFirst) drawerFirstRow = maxFirst;
-        if (drawerFirstRow < 0) drawerFirstRow = 0;
+        setDrawerScrollPx(drawerScroll);
 
-        float gx = 48, gy = 160, cw = (dw - 96 - 7 * 14) / 8f, ch = 152;
-        for (int r = 0; r < 4; r++) {
+        // 像素级连续滚动：裁剪在 4 行可视视口内，首行偏移支持半行丝滑过渡
+        float gx = 48, cw = (dw - 96 - 7 * 14) / 8f;
+        c.save();
+        c.clipRect(0, GRID_TOP, dw, GRID_TOP + GRID_VIEW_H);
+        int firstVisRow = (int) Math.floor(drawerScroll / ROW_STRIDE);
+        float yOff = drawerScroll - firstVisRow * ROW_STRIDE;
+        for (int r = 0; r < 5; r++) {
+            int rowIdx = firstVisRow + r;
+            float y = GRID_TOP + r * ROW_STRIDE - yOff;
             for (int col = 0; col < 8; col++) {
-                int globalIdx = (drawerFirstRow + r) * 8 + col;
+                int globalIdx = rowIdx * 8 + col;
                 if (globalIdx >= drawerCache.size()) break;
+                if (y > GRID_TOP + GRID_VIEW_H) break;
                 AppRepo.Item it = drawerCache.get(globalIdx);
-                float x = gx + col * (cw + 14), y = gy + r * ch;
+                float x = gx + col * (cw + 14);
                 drawAppIcon(c, it, x + cw / 2 - 32, y + 10, 64, 18);
                 drawCenteredText(c, it.label, x + cw / 2, y + 104, 15.5f, th.textMain, false, cw - 4);
-                hits.add(new Hit(x, y, cw, ch - 6, x + 4, y, cw - 8, ch - 12, "drawer:" + globalIdx, K_DRAWER));
+                float ht = Math.max(y, GRID_TOP), hb = Math.min(y + ROW_STRIDE - 6, GRID_TOP + GRID_VIEW_H);
+                if (hb > ht + 12) {
+                    hits.add(new Hit(x, ht, cw, hb - ht, x + 4, y, cw - 8, ROW_STRIDE - 12, "drawer:" + globalIdx, K_DRAWER));
+                }
             }
         }
+        c.restore();
 
-        if (tracker.hasAny()) drawDrawerBottomHint(c, dw / 2f, dh - 42);
+        if (tracker.hasAny() && !tracker.touchMode) drawDrawerBottomHint(c, dw / 2f, dh - 42);
     }
+
+    private int drawerMaxFirstRow() {
+        return Math.max(0, (drawerCache.size() + 7) / 8 - 4);
+    }
+
+    private float drawerMaxScroll() {
+        return drawerMaxFirstRow() * ROW_STRIDE;
+    }
+
+    private void setDrawerScrollPx(float v) {
+        float max = drawerMaxScroll();
+        if (v < 0) v = 0;
+        if (v > max) v = max;
+        drawerScroll = v;
+        drawerFirstRow = Math.max(0, Math.min(drawerMaxFirstRow(), Math.round(v / ROW_STRIDE)));
+    }
+
+    private void resetDrawerScroll() {
+        removeCallbacks(scrollAnimFrame);
+        drawerScroller.abortAnimation();
+        drawerScroll = 0f;
+        drawerFirstRow = 0;
+    }
+
+    private void animateDrawerToRow(int firstRow) {
+        int targetRow = Math.max(0, Math.min(drawerMaxFirstRow(), firstRow));
+        removeCallbacks(scrollAnimFrame);
+        drawerScroller.startScroll(0, (int) drawerScroll, 0, (int) (targetRow * ROW_STRIDE - drawerScroll), 260);
+        postOnAnimation(scrollAnimFrame);
+    }
+
+    private final Runnable scrollAnimFrame = new Runnable() {
+        @Override public void run() {
+            if (drawerScroller.computeScrollOffset()) {
+                setDrawerScrollPx(drawerScroller.getCurrY());
+                postInvalidateOnAnimation();
+                postOnAnimation(this);
+            } else {
+                setDrawerScrollPx(drawerScroll);
+                invalidate();
+            }
+        }
+    };
 
     private List<AppRepo.Item> filterApps() {
         List<AppRepo.Item> out = new ArrayList<>();
@@ -555,7 +625,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     // ==================== 提示条绘制 ====================
     private void drawTabletBottomHint(Canvas c, float cx, float yCenter) {
-        if (!tracker.hasAny()) return;
+        if (!tracker.hasAny() || tracker.touchMode) return;
         if (!isControlledScreen()) {
             drawStandbyText(c, standbyMessage(false), cx, yCenter, false);
             return;
@@ -864,7 +934,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         Log.i(TAG, "action=" + action + " ext=" + isExternal);
         if ("back".equals(action)) {
             if (popup != POP_NONE) closePopup();
-            else if (drawerOpen) { drawerOpen = false; invalidate(); }
+            else if (drawerOpen) closeDrawer();
             return;
         }
         if (popup != POP_NONE) {
@@ -880,24 +950,27 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if ("menu".equals(action)) {
             if (drawerOpen && tracker.activeType == InputTracker.REMOTE) {
                 drawerCat = (drawerCat + 1) % CATS.length;
-                drawerFirstRow = 0;
+                resetDrawerScroll();
                 toast("已切换分类：" + CATS[drawerCat]);
                 invalidate();
             } else openSettings();
             return;
         }
         if ("y".equals(action)) {
-            drawerOpen = !drawerOpen;
-            if (drawerOpen) { savedFocusKey = focusKey; focusKey = "drawer:0"; }
-            else focusKey = "grid:0";
-            drawerFirstRow = 0;
-            invalidate();
+            if (drawerOpen) closeDrawer();
+            else {
+                drawerOpen = true;
+                savedFocusKey = focusKey;
+                focusKey = "drawer:0";
+                resetDrawerScroll();
+                invalidate();
+            }
             return;
         }
         if ("l1".equals(action) || "r1".equals(action)) {
             if (drawerOpen) {
                 drawerCat = (drawerCat + ("r1".equals(action) ? 1 : -1) + CATS.length) % CATS.length;
-                drawerFirstRow = 0;
+                resetDrawerScroll();
                 focusKey = "drawer:0";
                 invalidate();
             }
@@ -1033,18 +1106,29 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         invalidate();
     }
 
+    private void closeDrawer() {
+        drawerOpen = false;
+        resetDrawerScroll();
+        focusKey = (savedFocusKey != null && !savedFocusKey.startsWith("drawer:"))
+                ? savedFocusKey : (isExternal ? "edock:0" : "grid:0");
+        invalidate();
+    }
+
     private void moveFocus(String dir) {
         if (!isControlledScreen() && popup == POP_NONE) return;
 
         if (drawerOpen && popup == POP_NONE && focusKey.startsWith("drawer:")) {
             int idx = Integer.parseInt(focusKey.substring(7));
             int row = idx / 8;
-            if ("down".equals(dir) && row == drawerFirstRow + 3 && idx + 8 < drawerCache.size()) {
-                drawerFirstRow++;
-                focusKey = "drawer:" + (idx + 8);
+            int baseFirst = Math.max(0, Math.min(drawerMaxFirstRow(), drawerFirstRow));
+            if ("down".equals(dir) && row >= baseFirst + 3 && idx + 8 < drawerCache.size()) {
+                int nextFirst = Math.min(drawerMaxFirstRow(), baseFirst + 1);
+                animateDrawerToRow(nextFirst);
+                focusKey = "drawer:" + Math.min(drawerCache.size() - 1, idx + 8);
                 invalidate(); return;
-            } else if ("up".equals(dir) && row == drawerFirstRow && drawerFirstRow > 0) {
-                drawerFirstRow--;
+            } else if ("up".equals(dir) && row <= baseFirst && baseFirst > 0) {
+                int nextFirst = Math.max(0, baseFirst - 1);
+                animateDrawerToRow(nextFirst);
                 focusKey = "drawer:" + Math.max(0, idx - 8);
                 invalidate(); return;
             }
@@ -1095,7 +1179,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 int i = Integer.parseInt(h.key.substring(5));
                 if (i == 4 || (isExternal && i == 5)) {
                     drawerOpen = true;
-                    drawerFirstRow = 0;
+                    savedFocusKey = focusKey;
+                    resetDrawerScroll();
                     focusKey = "drawer:0";
                     invalidate();
                 } else {
@@ -1110,11 +1195,11 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             }
             case K_CAT:
                 if (h.key.equals("search")) {
-                    if (!searchQuery.isEmpty()) { searchQuery = ""; drawerFirstRow = 0; toast("已清除搜索"); invalidate(); }
+                    if (!searchQuery.isEmpty()) { searchQuery = ""; resetDrawerScroll(); toast("已清除搜索"); invalidate(); }
                     else openSearchDialog();
                 } else if (h.key.startsWith("cat:")) {
                     drawerCat = Integer.parseInt(h.key.substring(4));
-                    drawerFirstRow = 0;
+                    resetDrawerScroll();
                     focusKey = "drawer:0";
                     invalidate();
                 }
@@ -1206,7 +1291,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                     @Override public void onClick(android.content.DialogInterface dialog, int which) {
                         searchQuery = et.getText() != null ? et.getText().toString().trim() : "";
                         drawerOpen = true;
-                        drawerFirstRow = 0;
+                        resetDrawerScroll();
                         focusKey = "drawer:0";
                         invalidate();
                     }
@@ -1223,38 +1308,87 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         float x = d[0], y = d[1];
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
-            downX = x; downY = y; touchMoved = false; longTouchFired = false;
-            downFirstRow = drawerFirstRow;
+            removeCallbacks(scrollAnimFrame);
+            drawerScroller.abortAnimation();
+            downX = x; downY = y; lastTouchX = x; lastTouchY = y;
+            touchAxis = 0; touchMoved = false; longTouchFired = false;
             downHit = findHitAt(x, y);
+            if (velTracker != null) velTracker.recycle();
+            velTracker = VelocityTracker.obtain();
+            velTracker.addMovement(ev);
             h.removeCallbacks(touchLongTask);
             if (downHit != null && itemForHit(downHit) != null) h.postDelayed(touchLongTask, 600);
             invalidate();
             return true;
         } else if (a == MotionEvent.ACTION_MOVE) {
-            if (Math.hypot(x - downX, y - downY) > 16) {
+            if (velTracker != null) velTracker.addMovement(ev);
+            float dx = x - downX, dy = y - downY;
+            if (!touchMoved && Math.hypot(dx, dy) > TOUCH_SLOP) {
                 touchMoved = true;
                 h.removeCallbacks(touchLongTask);
             }
-            if (drawerOpen && popup == POP_NONE && touchMoved) {
-                float rowStride = 152f;
-                int shift = -Math.round((y - downY) / rowStride);
-                int maxFirst = Math.max(0, (filterApps().size() + 7) / 8 - 4);
-                drawerFirstRow = Math.max(0, Math.min(maxFirst, downFirstRow + shift));
+            boolean inDrawer = drawerOpen && popup == POP_NONE;
+            boolean canBackSwipe = drawerOpen || popup != POP_NONE;
+            if (touchAxis == 0) {
+                if (inDrawer && Math.abs(dy) > TOUCH_SLOP && Math.abs(dy) >= Math.abs(dx)) {
+                    touchAxis = 1;
+                    lastTouchY = y;
+                    lastTouchX = x;
+                } else if (canBackSwipe && dx < -TOUCH_SLOP && -dx > Math.abs(dy) * 1.2f) {
+                    touchAxis = 2;
+                    h.removeCallbacks(touchLongTask);
+                }
+            }
+            if (touchAxis == 1 && inDrawer) {
+                float stepY = y - lastTouchY;
+                lastTouchY = y;
+                setDrawerScrollPx(drawerScroll - stepY);
                 invalidate();
             }
             return true;
         } else if (a == MotionEvent.ACTION_UP) {
             h.removeCallbacks(touchLongTask);
-            if (longTouchFired) { longTouchFired = false; return true; }
+            float vxD = 0, vyD = 0;
+            if (velTracker != null) {
+                velTracker.addMovement(ev);
+                velTracker.computeCurrentVelocity(1000);
+                float sc = Math.min(getWidth() / designW(), getHeight() / designH());
+                if (sc <= 0) sc = 1f;
+                vxD = velTracker.getXVelocity() / sc;
+                vyD = velTracker.getYVelocity() / sc;
+                velTracker.recycle();
+                velTracker = null;
+            }
+            if (longTouchFired) {
+                longTouchFired = false;
+                touchAxis = 0;
+                return true;
+            }
             if (!touchMoved) {
                 Hit h = findHitAt(x, y);
                 if (h != null) activateHit(h);
                 else if (popup != POP_NONE && !modalCard.contains(x, y)) closePopup();
+            } else if (touchAxis == 1 && drawerOpen && popup == POP_NONE) {
+                if (Math.abs(vyD) > 120f) {
+                    removeCallbacks(scrollAnimFrame);
+                    drawerScroller.fling(0, (int) drawerScroll, 0, (int) (-vyD), 0, 0, 0, (int) drawerMaxScroll());
+                    postOnAnimation(scrollAnimFrame);
+                }
+                Log.i(TAG, "drawer fling vy=" + (int) vyD + " scrollPx=" + (int) drawerScroll);
+            } else if (touchAxis == 2) {
+                float backDist = downX - x;
+                if (backDist >= BACK_SWIPE_MIN_DX || (backDist >= 48f && vxD <= -650f)) {
+                    Log.i(TAG, "swipe right-to-left back dx=" + (int) backDist + " vx=" + (int) vxD);
+                    handleAction("back");
+                }
             }
+            touchAxis = 0;
             return true;
         } else if (a == MotionEvent.ACTION_CANCEL) {
             h.removeCallbacks(touchLongTask);
             touchMoved = true;
+            touchAxis = 0;
+            if (velTracker != null) { velTracker.recycle(); velTracker = null; }
             return true;
         }
         return true;

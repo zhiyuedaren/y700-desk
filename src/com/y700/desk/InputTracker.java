@@ -104,6 +104,7 @@ final class InputTracker implements InputManager.InputDeviceListener {
         }
         int prevType = activeType;
         boolean prevAny = hasAny();
+        boolean prevTouch = touchMode;
         if (fromGamepad) {
             hasGamepad = true;
             activeType = GAMEPAD;
@@ -111,20 +112,19 @@ final class InputTracker implements InputManager.InputDeviceListener {
             hasRemote = true;
             activeType = REMOTE;
         }
-        if (kc == KeyEvent.KEYCODE_MENU || kc == KeyEvent.KEYCODE_BUTTON_Y || kc == KeyEvent.KEYCODE_BUTTON_X
-                || kc == KeyEvent.KEYCODE_DPAD_UP || kc == KeyEvent.KEYCODE_DPAD_DOWN
-                || kc == KeyEvent.KEYCODE_DPAD_LEFT || kc == KeyEvent.KEYCODE_DPAD_RIGHT
-                || kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER
-                || (kc >= KeyEvent.KEYCODE_BUTTON_A && kc <= KeyEvent.KEYCODE_BUTTON_SELECT)) {
-            touchMode = false;
-        }
-        if (prevType != activeType || prevAny != hasAny()) fire();
+        // 任意手柄/遥控器有效按键（含 BACK/START 等）都切回控制器模式，恢复焦点框与情境提示条
+        touchMode = false;
+        if (prevType != activeType || prevAny != hasAny() || prevTouch != touchMode) fire();
+    }
+
+    void noteTouch() {
+        if (!touchMode) { touchMode = true; fire(); }
     }
 
     void noteMotion(MotionEvent ev) {
         if (ev == null) return;
-        if (ev.getSource() == InputDevice.SOURCE_TOUCHSCREEN) {
-            if (!touchMode) { touchMode = true; fire(); }
+        if ((ev.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+            noteTouch();
             return;
         }
         InputDevice d = ev.getDevice();
@@ -133,9 +133,11 @@ final class InputTracker implements InputManager.InputDeviceListener {
         int src = ev.getSource();
         boolean isStick = (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         if (gpDev && isStick) {
+            boolean changed = touchMode || activeType != GAMEPAD;
             touchMode = false;
             hasGamepad = true;
-            if (activeType != GAMEPAD) { activeType = GAMEPAD; fire(); }
+            activeType = GAMEPAD;
+            if (changed) fire();
         }
     }
 
