@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Y700 Desk · UI 设计原型预览 v0.1.1</title>
+<title>Y700 Desk · UI 设计原型预览 v0.1.2</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
   :root { --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
-  body { font-family: var(--font); background: #1a2234; color: #eef3fc; overflow: hidden; user-select: none; }
+  body { font-family: var(--font); background: #1a2234; color: #eef3fc; overflow: auto; user-select: none; }
   body.capture { background: transparent; }
   body.capture .toolbar { display: none !important; }
   body.capture #stage { margin: 0; width: auto; height: auto; }
@@ -17,7 +17,7 @@
     display: flex; align-items: center; gap: 8px; background: rgba(18, 26, 44, 0.94);
     backdrop-filter: blur(12px); padding: 9px 14px; border-radius: 16px;
     border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-    font-size: 12.5px; white-space: nowrap;
+    font-size: 12.5px; white-space: nowrap; max-width: 97vw; flex-wrap: wrap; justify-content: center;
   }
   .toolbar .grp { display: flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
   .toolbar button { border: none; background: transparent; color: #c6d4ec; font-family: var(--font); font-size: 12px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
@@ -147,6 +147,20 @@
   .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
   .ext-screen .keycap.pill { font-size: 14px; }
   .ext-screen .keycap.okcap { font-size: 11.5px; }
+  .ctrl-own-badge { display: inline-flex; align-items: center; gap: 6px; background: var(--blue); color: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 600; }
+  .ext-screen .ctrl-own-badge { font-size: 15px; padding: 4px 14px; }
+  .ctrl-switch-key { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 25px; padding: 0 8px; border-radius: 7px; border: 1.5px solid var(--blue); color: var(--blue-strong); font-size: 12px; font-weight: 700; background: var(--blue-soft); }
+  .dark .ctrl-switch-key { color: #9ccaff; }
+  .ext-screen .ctrl-switch-key { height: 30px; font-size: 14px; }
+  .standby-pill {
+    display: inline-flex; align-items: center; gap: 12px; padding: 9px 22px; border-radius: 999px;
+    background: var(--glass); backdrop-filter: blur(16px); border: 1.5px dashed var(--blue);
+    color: var(--text-sub); font-size: 15px; font-weight: 500; box-shadow: 0 4px 18px rgba(20,45,100,0.06);
+  }
+  .standby-pill .dot-gray { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+  .standby-pill b { color: var(--text-main); font-weight: 600; }
+  .ext-screen .standby-pill { font-size: 19px; padding: 12px 30px; gap: 16px; }
+  .ext-screen .standby-pill .ctrl-switch-key { height: 32px; font-size: 15px; }
 
   .board { width: 1920px; background: #f2f6fd; color: #17253f; padding: 44px 56px; position: relative; overflow: hidden; }
   .ov-head h1 { font-size: 38px; font-weight: 600; color: #142240; letter-spacing: 0.5px; }
@@ -172,6 +186,7 @@
     <button data-mode="extend">扩展模式外屏 (2)</button>
     <button data-mode="overview">双屏总览</button>
     <button data-mode="remap">手柄/遥控器键位图</button>
+    <button data-mode="handoff">操控转移对比</button>
   </div>
   <div class="sep"></div>
   <div class="grp" id="grp-theme">
@@ -188,6 +203,7 @@
   <div class="grp">
     <button id="btn-drawer">全部应用抽屉</button>
     <button id="btn-extdock">外屏 Dock 开关</button>
+    <button id="btn-handoff">切换操控目标 (Tab)</button>
   </div>
   <div class="gstat" id="gstat"></div>
 </div>
@@ -274,9 +290,33 @@ const DOCK_APPS = [
 
 const state = {
   mode: 'daily', theme: 'light', device: 'gamepad',
-  drawer: false, extDock: true, extConnected: false,
+  drawer: false, extDock: true, extConnected: false, controlTarget: 'ext',
   focusIdx: 1, zone: 'grid', catIdx: 0
 };
+
+function switchBadge() {
+  return state.device === 'gamepad'
+    ? '<span class="ctrl-switch-key">Select</span>'
+    : '<span class="keycap pill">长按≡</span>';
+}
+
+function switchActionText(toTarget) {
+  const label = toTarget === 'ext' ? '切到外屏' : '切回平板';
+  return `<span class="hint-item">${switchBadge()}${label}</span>`;
+}
+
+function ownBadge(name) {
+  return `<span class="ctrl-own-badge">● 当前操控：${name}</span>`;
+}
+
+/* 非操控屏显示的「待接管」弱化提示胶囊：无焦点框，提示按哪个键把操控接过来 */
+function buildStandbyPill(screenKind) {
+  if (state.device === 'none') return '';
+  const otherName = screenKind === 'tablet' ? '外屏' : '平板';
+  const wantTarget = screenKind === 'tablet' ? 'tablet' : 'ext';
+  const label = wantTarget === 'tablet' ? '切回平板桌面' : '切到外屏桌面';
+  return `<div class="standby-pill"><span class="dot-gray"></span><span>手柄/遥控正在操控<b>${otherName}</b> · 按 ${switchBadge()} ${label}</span></div>`;
+}
 
 function iconSvg(app) {
   return `<div class="icon-squircle" style="background:${app.bg};color:${app.fg}"><svg viewBox="0 0 50 50" fill="none">${ICONS[app.icon]}</svg></div>`;
@@ -297,74 +337,74 @@ function rmBadge(type) {
   return `<span class="keycap okcap">OK</span>`;
 }
 
-function buildHintBar() {
-  if (state.device === 'none') return '';
-  if (state.device === 'gamepad') {
-    if (state.drawer) return `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开应用</span><span class="hint-item"><span class="keycap">X</span>搜索筛选</span><span class="hint-item"><span class="keycap pill">LB/RB</span>切换分类</span><span class="hint-item"><span class="keycap">B</span>返回桌面</span></div>`;
-    return `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开</span>${state.extConnected ? '<span class="hint-item"><span class="keycap">X</span>投到外屏</span>' : ''}<span class="hint-item"><span class="keycap">Y</span>全部应用</span><span class="hint-item"><span class="keycap pill">Start</span>桌面设置</span></div>`;
-  }
-  if (state.drawer) {
-    return `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开应用</span><span class="hint-item">长按OK 应用菜单</span><span class="hint-item">${rmBadge('menu')}切换分类</span><span class="hint-item">${rmBadge('back')}返回桌面</span></div>`;
-  }
-  return `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开</span><span class="hint-item">长按OK 更多选项${state.extConnected ? '（可投屏）' : ''}</span><span class="hint-item">${rmBadge('menu')}桌面菜单</span><span class="hint-item">${rmBadge('back')}返回</span></div>`;
-}
-
-function renderDaily() {
+function renderDaily(opts = {}) {
+  const theme = opts.theme || state.theme;
+  const dev = opts.device || state.device;
+  const extC = opts.extConnected !== undefined ? opts.extConnected : state.extConnected;
+  const ctrl = opts.controlTarget || state.controlTarget;
+  const dr = opts.drawer !== undefined ? opts.drawer : state.drawer;
+  const extDockOn = opts.extDock !== undefined ? opts.extDock : true;
+  const isControlled = dev !== 'none' && (extC ? ctrl === 'tablet' : true);
+  const fz = opts.focusZone || state.zone;
+  const fi = opts.focusIdx !== undefined ? opts.focusIdx : state.focusIdx;
   const time = '15:43';
   const dateStr = '12月24日 星期四';
 
   const tiles = APPS_HOME.map((a, i) => `
-    <div class="tile focusable" data-kind="app" data-idx="${i}" data-zone="grid" data-name="${a.name}">
+    <div class="tile focusable ${isControlled && fz === 'grid' && i === fi ? 'focused' : ''}" data-kind="app" data-idx="${i}" data-zone="grid" data-name="${a.name}">
       ${iconSvg(a)}<div class="app-name">${a.name}</div>
     </div>`).join('');
 
   const dock = DOCK_APPS.map((a, i) => `
-    <div class="dock-item focusable" data-kind="app" data-idx="${i}" data-zone="dock" data-name="${a.name}">
+    <div class="dock-item focusable ${isControlled && fz === 'dock' && i === fi ? 'focused' : ''}" data-kind="app" data-idx="${i}" data-zone="dock" data-name="${a.name}">
       ${iconSvg(a)}<div class="dock-label">${a.name}</div>
     </div>`).join('') + `
     <div class="dock-sep"></div>
-    <div class="dock-item focusable" data-kind="allapps" data-zone="dock" data-name="全部应用">
+    <div class="dock-item focusable ${isControlled && fz === 'dock' && fi === 4 ? 'focused' : ''}" data-kind="allapps" data-idx="4" data-zone="dock" data-name="全部应用">
       ${iconSvg({ icon: 'allapps', bg: 'var(--blue-soft)', fg: '#2b6bff' })}
       <div class="dock-label" style="color:var(--blue)">全部应用</div>
     </div>`;
 
   const drawerHtml = `
-    <div class="drawer ${state.drawer ? 'open' : ''}" id="drawer">
+    <div class="drawer ${dr ? 'open' : ''}" id="drawer">
       <div class="drawer-top">
         <div style="display:flex;align-items:center">
           <div class="drawer-title">全部应用</div>
-          <div class="search-pill focusable" data-zone="search" data-name="搜索应用"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="round"/></svg> 搜索应用名称…（按 ${state.device === 'remote' ? 'OK' : 'X'} 输入）</div>
+          <div class="search-pill" data-zone="search" data-name="搜索应用"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="round"/></svg> 搜索应用名称…（按 ${dev === 'remote' ? 'OK' : 'X'} 输入）</div>
         </div>
         <div class="chips">
-          <span class="chip ${state.catIdx===0?'active':''}">全部</span><span class="chip ${state.catIdx===1?'active':''}">影音娱乐</span><span class="chip ${state.catIdx===2?'active':''}">游戏</span><span class="chip ${state.catIdx===3?'active':''}">社交</span><span class="chip ${state.catIdx===4?'active':''}">效率工具</span>
+          <span class="chip active">全部</span><span class="chip">影音娱乐</span><span class="chip">游戏</span><span class="chip">社交</span><span class="chip">效率工具</span>
         </div>
       </div>
       <div class="drawer-grid">
         ${[...APPS_HOME, ...APPS_ALL_EXTRA].map((a, i) => `
-          <div class="tile focusable" data-kind="app" data-zone="drawer" data-idx="${i}" data-name="${a.name}">
+          <div class="tile focusable ${isControlled && i === 0 ? 'focused' : ''}" data-kind="app" data-zone="drawer" data-idx="${i}" data-name="${a.name}">
             ${iconSvg(a)}<div class="app-name">${a.name}</div>
           </div>`).join('')}
       </div>
-      <div class="drawer-bottom">${buildHintBar()}</div>
+      <div class="drawer-bottom">${isControlled ? buildTabletHint(true, extC, ctrl, dev) : buildStandbyPill('tablet')}</div>
     </div>`;
 
   const devStatusIcons = `
-    <span class="st-ico ${state.device === 'gamepad' ? 'connected' : ''}" title="手柄"><svg width="24" height="24" viewBox="0 0 50 50">${ICONS.game}</svg></span>
-    <span class="st-ico ${state.device === 'remote' ? 'connected' : ''}" title="遥控器"><svg width="20" height="20" viewBox="0 0 50 50">${ICONS.remote}</svg></span>`;
+    <span class="st-ico ${dev === 'gamepad' ? 'connected' : ''}" title="手柄"><svg width="24" height="24" viewBox="0 0 50 50">${ICONS.game}</svg></span>
+    <span class="st-ico ${dev === 'remote' ? 'connected' : ''}" title="遥控器"><svg width="20" height="20" viewBox="0 0 50 50">${ICONS.remote}</svg></span>`;
+
+  const modeLabel = extC ? '扩展模式' : '日用模式';
+  const extSub = extC ? `已连接 · 扩展模式${dev !== 'none' ? (isControlled ? '（手柄操控在此）' : '') : ''}` : '未连接 · 点按设置有线投屏';
 
   return `
-    <div class="screen ${state.theme} ${state.device === 'none' ? 'touch-mode' : ''}" id="screen" style="width:1520px;height:952px">
+    <div class="screen ${theme} ${isControlled ? '' : 'touch-mode'}" style="width:1520px;height:952px">
       <div class="wallpaper">
         <svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
-          <path d="M-50,720 C350,560 620,860 1050,680 C1260,590 1420,560 1600,600 L1600,960 L-50,960 Z" fill="${state.theme === 'light' ? 'rgba(43,107,255,0.06)' : 'rgba(94,162,255,0.07)'}"/>
-          <path d="M-50,760 C380,620 660,900 1100,720 C1300,640 1460,630 1600,660" fill="none" stroke="${state.theme === 'light' ? 'rgba(43,107,255,0.14)' : 'rgba(94,162,255,0.18)'}" stroke-width="2"/>
+          <path d="M-50,720 C350,560 620,860 1050,680 C1260,590 1420,560 1600,600 L1600,960 L-50,960 Z" fill="${theme === 'light' ? 'rgba(43,107,255,0.06)' : 'rgba(94,162,255,0.07)'}"/>
+          <path d="M-50,760 C380,620 660,900 1100,720 C1300,640 1460,630 1600,660" fill="none" stroke="${theme === 'light' ? 'rgba(43,107,255,0.14)' : 'rgba(94,162,255,0.18)'}" stroke-width="2"/>
         </svg>
       </div>
 
       <div class="statusbar">
         <div class="status-left">
           <span class="brand">Y700 Desk</span>
-          <span class="mode-chip"><span class="mode-dot"></span>日用模式</span>
+          <span class="mode-chip"><span class="mode-dot"></span>${modeLabel}</span>
         </div>
         <div class="status-right">
           ${devStatusIcons}
@@ -379,43 +419,69 @@ function renderDaily() {
           <div class="clock-time">${time}</div>
           <div class="clock-date">${dateStr} &nbsp;·&nbsp; 晚好，准备做点什么？</div>
         </div>
-        <div class="ext-card focusable" id="ext-card" data-zone="hero" data-name="外接显示器">
+        <div class="ext-card focusable ${isControlled && fz === 'hero' ? 'focused' : ''}" id="ext-card" data-zone="hero" data-name="外接显示器">
           <div class="ext-arrow">›</div>
           <div class="ext-ico"><svg width="32" height="32" viewBox="0 0 50 50">${ICONS.monitor}</svg></div>
           <div>
             <div class="ext-title">外接显示器</div>
-            <div class="ext-sub">${state.extConnected ? '已连接 · 当前扩展模式' : '未连接 · 点按设置有线投屏'}</div>
+            <div class="ext-sub">${extSub}</div>
           </div>
         </div>
       </div>
 
       <div class="grid-section">
         <div class="sec-head">
-          <div class="sec-title">常用应用 <span class="sec-count">${state.device === 'none' ? '点击图标直接打开' : '方向键移动焦点'}</span></div>
+          <div class="sec-title">常用应用 <span class="sec-count">${dev === 'none' ? '点击图标直接打开' : isControlled ? '方向键移动焦点' : '方向键当前在外屏生效'}</span></div>
           <div class="chips"><span class="chip active">常用</span><span class="chip">最近使用</span></div>
         </div>
         <div class="app-grid">${tiles}</div>
       </div>
 
       <div class="bottom-area">
-        ${state.drawer ? '' : buildHintBar()}
+        ${dr ? '' : (isControlled ? buildTabletHint(false, extC, ctrl, dev) : buildStandbyPill('tablet'))}
         <div class="dock-bar">${dock}</div>
       </div>
       ${drawerHtml}
     </div>`;
 }
 
-function renderExtend() {
-  const isLight = state.theme === 'light';
-  let hintHtml = '';
-  if (state.device === 'gamepad') {
-    hintHtml = `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开</span><span class="hint-item"><span class="keycap">Y</span>全部应用</span><span class="hint-item"><span class="keycap">X</span>切换模式</span><span class="hint-item"><span class="keycap pill">Start</span>设置</span></div>`;
-  } else if (state.device === 'remote') {
-    hintHtml = `<div class="hint-bar"><span class="hint-item">${rmBadge('ok')}打开应用</span><span class="hint-item">长按OK 图标菜单</span><span class="hint-item">${rmBadge('home')}回主屏</span><span class="hint-item">${rmBadge('menu')}桌面设置</span></div>`;
+function i_allapps(fi) { return fi === 4; }
+
+function buildTabletHint(inDrawer, extC, ctrl, dev) {
+  if (dev === 'none') return '';
+  if (dev === 'gamepad') {
+    const own = extC ? ownBadge('平板桌面') : '';
+    const sw = extC ? switchActionText('ext') : '';
+    if (inDrawer) return `<div class="hint-bar"><span class="hint-item"><span class="keycap">A</span>打开应用</span><span class="hint-item"><span class="keycap">X</span>搜索筛选</span><span class="hint-item"><span class="keycap pill">LB/RB</span>切换分类</span><span class="hint-item"><span class="keycap">B</span>返回桌面</span></div>`;
+    return `<div class="hint-bar">${own}<span class="hint-item"><span class="keycap">A</span>打开</span>${extC ? '<span class="hint-item"><span class="keycap">X</span>投到外屏</span>' : ''}<span class="hint-item"><span class="keycap">Y</span>全部应用</span>${sw || '<span class="hint-item"><span class="keycap pill">Start</span>设置</span>'}</div>`;
   }
+  // 遥控器
+  const own = extC ? ownBadge('平板桌面') : '';
+  const sw = extC ? switchActionText('ext') : '';
+  if (inDrawer) return `<div class="hint-bar">${own}<span class="hint-item">${rmBadge('ok')}打开</span><span class="hint-item">${rmBadge('menu')}切分类</span><span class="hint-item">${rmBadge('back')}返回</span></div>`;
+  return `<div class="hint-bar">${own}<span class="hint-item">${rmBadge('ok')}打开</span>${sw || `<span class="hint-item">${rmBadge('menu')}桌面菜单</span>`}<span class="hint-item">${rmBadge('back')}返回</span></div>`;
+}
+
+function buildExtHint(dev, controlTarget) {
+  if (dev === 'none') return '';
+  if (dev === 'gamepad') {
+    return `<div class="hint-bar">${ownBadge('外屏桌面')}<span class="hint-item"><span class="keycap">A</span>打开</span><span class="hint-item"><span class="keycap">Y</span>全部应用</span><span class="hint-item"><span class="keycap">X</span>切模式</span>${switchActionText('tablet')}</div>`;
+  }
+  return `<div class="hint-bar">${ownBadge('外屏桌面')}<span class="hint-item">${rmBadge('ok')}打开</span><span class="hint-item">${rmBadge('menu')}菜单</span>${switchActionText('tablet')}</div>`;
+}
+
+function renderExtend(opts = {}) {
+  const theme = opts.theme || state.theme;
+  const dev = opts.device || state.device;
+  const ctrl = opts.controlTarget || state.controlTarget;
+  const extDockOn = opts.extDock !== undefined ? opts.extDock : state.extDock;
+  const fi = opts.focusIdx !== undefined ? opts.focusIdx : 0;
+  const isLight = theme === 'light';
+  const isControlled = dev !== 'none' && ctrl === 'ext';
+  const hintHtml = isControlled ? buildExtHint(dev, ctrl) : buildStandbyPill('ext');
 
   return `
-    <div class="screen ext-screen ${state.theme}" id="screen">
+    <div class="screen ext-screen ${theme} ${isControlled ? '' : 'touch-mode'}" style="width:1920px;height:1080px">
       <div class="wallpaper">
         <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
           <defs>
@@ -436,19 +502,19 @@ function renderExtend() {
 
       <div class="ext-clock">
         <div class="t">15:43</div>
-        <div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div>
+        <div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面${dev !== 'none' ? (isControlled ? ' · 手柄/遥控操控中' : ' · 手柄/遥控在平板') : ''}</div>
       </div>
 
       <div class="ext-dock-wrap">
         ${hintHtml}
-        ${state.extDock ? `
+        ${extDockOn ? `
         <div class="ext-dock">
           ${[...DOCK_APPS.slice(0,2), APPS_HOME[0], APPS_HOME[1], DOCK_APPS[3]].map((a,i) => `
-            <div class="dock-item focusable" data-zone="extdock" data-idx="${i}" data-name="${a.name}">
+            <div class="dock-item focusable ${isControlled && i === fi ? 'focused' : ''}" data-zone="extdock" data-idx="${i}" data-name="${a.name}">
               ${iconSvg(a)}<div class="dock-label">${a.name}</div>
             </div>`).join('')}
           <div class="dock-sep"></div>
-          <div class="dock-item focusable" data-zone="extdock" data-idx="5" data-name="全部应用">
+          <div class="dock-item focusable ${isControlled && fi === 5 ? 'focused' : ''}" data-zone="extdock" data-idx="5" data-name="全部应用">
             ${iconSvg({icon:'allapps',bg:'var(--blue-soft)',fg:'#2b6bff'})}<div class="dock-label">全部</div>
           </div>
         </div>` : ''}
@@ -563,63 +629,129 @@ function renderRemap() {
   </div>`;
 }
 
-function renderOverview() {
+function miniFrame(html, w, h, scale) {
+  const W = Math.round(w * scale), H = Math.round(h * scale);
+  return `<div style="width:${W}px;height:${H}px;border-radius:20px;overflow:hidden;box-shadow:0 8px 26px rgba(20,50,110,0.14);border:1px solid rgba(43,107,255,0.14);background:#fff;position:relative"><div style="width:${w}px;height:${h}px;transform:scale(${scale});transform-origin:top left">${html}</div></div>`;
+}
+
+function renderHandoffBoard() {
   return `
-  <div class="board" id="screen" style="height:1240px">
+  <div class="board" style="width:1920px;height:1620px">
     <div class="ov-head">
-      <h1>Y700 Desk · 双屏状态与扩展模式整体关系（v0.1.1）</h1>
-      <p>一套桌面 App 管三个状态：0 日用模式 ｜ 1 插线镜像（预留） ｜ 2 插线扩展模式（外屏默认带可隐藏 Dock）</p>
+      <h1>扩展模式（state 2）：手柄 / 遥控器的「操控权转移」与情境提示</h1>
+      <p>两块屏同时点亮时，手柄/遥控器的方向键只作用于其中一块「当前操控屏」；另一块不画焦点框，显示待接管提示，按键即可把操控接过来</p>
+    </div>
+
+    <!-- 场景 A：操控在平板 -->
+    <div style="background:#fff;border-radius:28px;padding:26px 30px;margin-top:28px;border:1px solid rgba(43,107,255,0.12)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+        <div style="font-size:26px;font-weight:600;color:#17253f">状态 A：手柄/遥控操控在「平板桌面」（刚切回平板时）</div>
+        <span class="ov-badge">按一次切换键 → 转到右侧外屏</span>
+      </div>
+      <div style="display:flex;gap:36px;align-items:flex-start">
+        <div>
+          ${miniFrame(renderDaily({ extConnected: true, controlTarget: 'tablet', theme: 'light', device: state.device, focusZone: 'grid', focusIdx: 1 }), 1520, 952, 0.45)}
+          <div style="margin-top:10px;font-size:18px;color:#245de6;font-weight:600">↑ 平板屏：有蓝色焦点框 + 完整提示条（带「当前操控：平板桌面」徽章）</div>
+        </div>
+        <div>
+          ${miniFrame(renderExtend({ controlTarget: 'tablet', theme: 'light', device: state.device }), 1920, 1080, 0.354)}
+          <div style="margin-top:10px;font-size:18px;color:#637292;font-weight:500">↑ 外接屏：Dock 正常显示但<b>无焦点框</b>，上方提示「操控在平板 · 按键切到外屏」</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 场景 B：操控在外屏 -->
+    <div style="background:#fff;border-radius:28px;padding:26px 30px;margin-top:24px;border:1px solid rgba(43,107,255,0.12)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+        <div style="font-size:26px;font-weight:600;color:#17253f">状态 B：手柄/遥控操控在「外接屏桌面」（插线扩展默认推荐归属）</div>
+        <span class="ov-badge">按一次切换键 → 切回左侧平板</span>
+      </div>
+      <div style="display:flex;gap:36px;align-items:flex-start">
+        <div>
+          ${miniFrame(renderDaily({ extConnected: true, controlTarget: 'ext', theme: 'light', device: state.device }), 1520, 952, 0.45)}
+          <div style="margin-top:10px;font-size:18px;color:#637292;font-weight:500">↑ 平板屏：无焦点框，底部提示「操控在外屏 · 按键切回平板桌面」</div>
+        </div>
+        <div>
+          ${miniFrame(renderExtend({ controlTarget: 'ext', theme: 'light', device: state.device }), 1920, 1080, 0.354)}
+          <div style="margin-top:10px;font-size:18px;color:#245de6;font-weight:600">↑ 外接屏：Dock 有焦点框 + 提示条（含「当前操控：外屏桌面」与切回平板提示）</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部快捷键方案 -->
+    <div style="display:flex;gap:26px;margin-top:24px">
+      <div class="ov-box" style="flex:1">
+        <h3>快捷键候选（你可以随时改，先预留功能）</h3>
+        <ul>
+          <li><b>手柄（首选）</b>：按 <b>Select / View 选择键</b>（安卓 <code>BUTTON_SELECT</code>）一键切换；若手柄无 Select 键，备选 <b>LB+RB 同按</b> 或长按 Start</li>
+          <li><b>小米遥控器（首选）</b>：<b>长按「三横线 ≡」键</b>切换；特意避开「双击房子 HOME 键」，因为安卓系统会强拦截 HOME，App 难可靠区分单击双击</li>
+        </ul>
+      </div>
+      <div class="ov-box" style="flex:1">
+        <h3>转移时的焦点与边界安全规则</h3>
+        <ul>
+          <li>切过去时，目标屏恢复上次的焦点位置并弹出完整提示条；原操控屏立即去掉焦点框、改为待接管胶囊</li>
+          <li><b>拔线兜底</b>：当前操控在外屏但外接屏拔掉/退出扩展时，操控自动退回平板，绝不让手柄/遥控「打空气」</li>
+          <li><b>触屏独立</b>：手指点哪块屏直接操作哪块，不抢手柄/遥控的操控归属；无手柄/遥控接入时两种提示都不画</li>
+        </ul>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderOverview() {
+  const ctrl = state.controlTarget;
+  const dev = state.device;
+  return `
+  <div class="board" id="screen" style="height:1280px">
+    <div class="ov-head">
+      <h1>Y700 Desk · 扩展模式整体关系与操控归属（v0.1.2）</h1>
+      <p>0 日用模式 ｜ 1 插线镜像（预留） ｜ 2 插线扩展模式（外屏默认带可隐藏 Dock；手柄/遥控有明确「当前操控屏」）</p>
     </div>
 
     <div class="ov-cards">
       <div class="ov-panel">
-        <h2>平板屏（手持端）<span class="ov-badge">保持日常桌面骨架</span></h2>
-        <div class="sub">外接屏进入扩展模式后，平板依然是一张正常用的桌面，顶部「外接显示器」卡片变为已连接状态</div>
+        <h2>平板屏（手持端）<span class="ov-badge">${dev === 'none' ? '无手柄/遥控' : (ctrl === 'tablet' ? '● 手柄/遥控操控在此' : '手柄/遥控正在操控外屏')}</span></h2>
+        <div class="sub">平板保持日常桌面骨架；若操控不在此屏，不画焦点框并显示切回提示</div>
         <div class="device-frame" style="width:824px;height:516px">
           <div style="transform:scale(0.541);transform-origin:top left;width:1520px;height:952px">
-            ${renderDaily().replace('未连接 · 点按设置有线投屏', '已连接 · 扩展模式 · 点击切换').replace('日用模式</span>', '扩展模式 (state 2)</span>')}
+            ${renderDaily({ extConnected: true, controlTarget: ctrl, theme: state.theme, device: dev })}
           </div>
         </div>
         <div class="ov-badges">
-          <span class="ov-badge">平板可独立使用 / 也可一键切到「看外屏画面+触控」</span>
+          <span class="ov-badge">触屏点平板不影响手柄/遥控的归属</span>
         </div>
       </div>
 
       <div class="ov-panel">
-        <h2>显示器外屏（输出端）<span class="ov-badge">我们自己的扩展桌面（带 Dock）</span></h2>
-        <div class="sub">替代联想副屏桌面；默认带底部悬浮 Dock 方便直接启动，设置里可一键隐藏回纯壁纸</div>
+        <h2>显示器外屏（输出端）<span class="ov-badge">${dev === 'none' ? '无手柄/遥控' : (ctrl === 'ext' ? '● 手柄/遥控操控在此' : '手柄/遥控正在操控平板')}</span></h2>
+        <div class="sub">默认带 Dock（可开关隐藏）；接管操控后 Dock 出现焦点框与完整提示条</div>
         <div class="device-frame" style="width:824px;height:464px;background:#0b1529">
-          <div style="width:1920px;height:1080px;transform:scale(0.4292);transform-origin:top left" class="screen ${state.theme}">
-            <div class="wallpaper"><svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none"><path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="${state.theme==='light'?'rgba(77,145,255,0.35)':'rgba(61,139,255,0.45)'}"/></svg></div>
-            <div class="ext-clock"><div class="t">15:43</div><div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div></div>
-            <div class="ext-dock-wrap">
-              <div class="ext-dock">${DOCK_APPS.map(a => `<div class="dock-item">${iconSvg(a)}<div class="dock-label">${a.name}</div></div>`).join('')}</div>
-            </div>
-          </div>
+          <div style="width:1920px;height:1080px;transform:scale(0.4292);transform-origin:top left">${renderExtend({ controlTarget: ctrl, theme: state.theme, device: dev })}</div>
         </div>
         <div class="ov-badges">
           <span class="ov-badge">Dock 默认开启 · 可开关隐藏</span>
           <span class="ov-badge">无手柄/遥控时无提示条</span>
-          <span class="ov-badge">点击图标 → 外屏原生全屏打开 App</span>
+          <span class="ov-badge">拔线时操控自动退回平板</span>
         </div>
       </div>
     </div>
 
     <div class="ov-bottom">
       <div class="ov-box">
-        <h3>手柄与小米遥控器双支持</h3>
+        <h3>操控转移快捷键（候选，待你最终拍板）</h3>
         <ul>
-          <li>手柄：方向键/左摇杆移焦点，<b>A</b> 打开、<b>B</b> 返回、<b>Y</b> 全部应用、<b>X</b> 投屏、<b>LB/RB</b> 切分类</li>
-          <li>小米遥控器：方向环移焦点，<b>OK</b> 打开、<b>长按 OK</b> 图标菜单（含投屏/详情）、<b>返回</b> 退回、<b>≡</b> 菜单/切分类</li>
-          <li>遥控器音量 ± 保留系统音量，电源/语音键不劫持</li>
+          <li><b>手柄</b>：推荐 <b>Select / View 键</b>（按键不冲突）；无 Select 键时备选 LB+RB 同按或长按 Start</li>
+          <li><b>小米遥控器</b>：推荐 <b>长按「≡ 三横线」键</b>（单击≡照常开菜单，长按≡切操控屏；避开系统强占的 HOME 键）</li>
+          <li>在交互原型里按键盘 <b>Tab</b> 或手柄 <b>Select</b> 即可现场切换体验</li>
         </ul>
       </div>
       <div class="ov-box" style="flex:1.15">
-        <h3>情境式键位提示条（已按你的规则更新）</h3>
+        <h3>两块屏上的提示条分工</h3>
         <ul>
-          <li><b>只在手柄或遥控器接入时出现</b>；两者都没接时完全不显示，触屏也不显示焦点框</li>
-          <li>提示图标随当前输入设备自动变：手柄显示 A/B/X/Y 圆钮；小米遥控器显示 OK 圆钮、返回弯箭头、三横线菜单图标</li>
-          <li>两个同时接入时，跟着最近一次按下的那个设备切换样式</li>
+          <li><b>当前操控屏</b>：显示蓝色焦点框 + 完整情境提示条，提示条左侧带实心蓝胶囊「● 当前操控：平板/外屏桌面」</li>
+          <li><b>非操控屏</b>：不画焦点框（防止两屏同时高亮分不清），底部显示虚线框「待接管提示胶囊」，写明当前操控在哪、按哪个键切过来</li>
+          <li>两者都没接手柄/遥控时：两块屏都不显示提示条和焦点框</li>
         </ul>
       </div>
     </div>
@@ -628,49 +760,65 @@ function renderOverview() {
 
 function render() {
   const stage = document.getElementById('stage');
-  if (state.mode === 'daily') stage.innerHTML = renderDaily();
-  else if (state.mode === 'extend') stage.innerHTML = renderExtend();
-  else if (state.mode === 'remap') stage.innerHTML = renderRemap();
-  else stage.innerHTML = renderOverview();
+  if (state.mode === 'daily') stage.innerHTML = `<div id="screen">${renderDaily({ device: state.device })}</div>`;
+  else if (state.mode === 'extend') stage.innerHTML = `<div id="screen">${renderExtend()}</div>`;
+  else if (state.mode === 'handoff') stage.innerHTML = `<div id="screen">${renderHandoffBoard()}</div>`;
+  else if (state.mode === 'remap') stage.innerHTML = `<div id="screen">${renderRemap()}</div>`;
+  else stage.innerHTML = `<div id="screen">${renderOverview()}</div>`;
 
   document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
   document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
   document.querySelectorAll('.toolbar [data-device]').forEach(b => b.classList.toggle('active', b.dataset.device === state.device));
   document.getElementById('btn-drawer').classList.toggle('active', state.drawer);
   document.getElementById('btn-extdock').classList.toggle('active', state.extDock);
+  document.getElementById('btn-handoff').classList.toggle('active', state.controlTarget === 'ext');
 
   const gs = document.getElementById('gstat');
-  gs.textContent = state.device === 'gamepad' ? '手柄已接入' : state.device === 'remote' ? '小米遥控器已接入' : '纯触屏（无提示条）';
-
-  if (state.mode !== 'overview' && state.mode !== 'remap') applyInitialFocus();
+  const devTxt = state.device === 'gamepad' ? '手柄' : state.device === 'remote' ? '小米遥控器' : '纯触屏';
+  const inExt = state.mode === 'extend' || state.extConnected;
+  gs.textContent = state.device === 'none'
+    ? `${devTxt}（无提示条）`
+    : (inExt ? `${devTxt} · 操控在${state.controlTarget === 'ext' ? '外屏' : '平板'}` : `${devTxt} · 操控在平板`);
 }
 
 function visibleFocusables() {
-  return [...document.querySelectorAll('.focusable')].filter(el => !el.closest('#drawer') || state.drawer);
+  return [...document.querySelectorAll('#screen .focusable')].filter(el => !el.closest('#drawer') || state.drawer);
 }
 
-function applyInitialFocus() {
-  const all = visibleFocusables();
-  if (!all.length) return;
-  let target;
-  if (state.drawer) target = all.find(e => e.dataset.zone === 'drawer') || all[0];
-  else target = all.find(e => e.dataset.zone === state.zone && Number(e.dataset.idx || 0) === state.focusIdx) || all[0];
-  target.classList.add('focused');
-  state.focusedEl = target;
+function isCurrentScreenControlled() {
+  if (state.device === 'none') return false;
+  if (state.mode === 'extend') return state.controlTarget === 'ext';
+  if (state.mode === 'daily') return !state.extConnected || state.controlTarget === 'tablet';
+  return false;
 }
 
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => t.style.display = 'none', 1600);
+  showToast._t = setTimeout(() => t.style.display = 'none', 1700);
+}
+
+function toggleHandoff() {
+  if (state.device === 'none') { showToast('当前无手柄/遥控接入：操控转移仅针对手柄与遥控器'); return; }
+  if (!state.extConnected && state.mode !== 'extend') {
+    showToast('需先进入扩展模式（点右上角外接显示器卡片模拟插线）才能转移操控');
+    return;
+  }
+  state.controlTarget = state.controlTarget === 'tablet' ? 'ext' : 'tablet';
+  render();
+  showToast(state.controlTarget === 'ext' ? '手柄/遥控操控已转移到「外接屏桌面」' : '手柄/遥控操控已切回「平板桌面」');
 }
 
 function moveFocus(dir) {
   if (state.device === 'none') return;
+  if (!isCurrentScreenControlled()) {
+    showToast(`操控当前在另一块屏，请先按切换键转移（Tab / ${state.device === 'gamepad' ? 'Select' : '长按≡'}）`);
+    return;
+  }
   const all = visibleFocusables();
   if (!all.length) return;
-  const cur = document.querySelector('.focusable.focused') || all[0];
+  const cur = document.querySelector('#screen .focusable.focused') || all[0];
   const r0 = cur.getBoundingClientRect();
   const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
   let best = null, bestScore = Infinity;
@@ -689,19 +837,24 @@ function moveFocus(dir) {
   if (best) {
     cur.classList.remove('focused'); best.classList.add('focused');
     state.zone = best.dataset.zone; state.focusIdx = Number(best.dataset.idx || 0);
-    state.focusedEl = best;
   }
 }
 
 function pressAction(act) {
-  if (state.mode === 'overview' || state.mode === 'remap') return;
+  if (state.mode === 'overview' || state.mode === 'remap' || state.mode === 'handoff') return;
+  if (act === 'handoff') { toggleHandoff(); return; }
+  if (!isCurrentScreenControlled()) {
+    showToast('手柄/遥控当前在另一块屏操控，按切换键转回来再操作');
+    return;
+  }
   if (act === 'ok') {
-    const cur = document.querySelector('.focusable.focused');
+    const cur = document.querySelector('#screen .focusable.focused');
     if (!cur) return;
     if (cur.dataset.kind === 'allapps') { state.drawer = true; render(); return; }
     if (cur.id === 'ext-card') {
       state.extConnected = !state.extConnected;
-      showToast(state.extConnected ? '已模拟插线：外接屏已连接（看提示条变化）' : '已模拟拔线');
+      if (!state.extConnected) state.controlTarget = 'tablet';
+      showToast(state.extConnected ? '已模拟插线：进入扩展模式（默认操控在外屏）' : '已模拟拔线：操控自动退回平板');
       render(); return;
     }
     showToast(`▶ 打开应用：${cur.dataset.name}`);
@@ -711,36 +864,40 @@ function pressAction(act) {
   } else if (act === 'y') {
     state.drawer = !state.drawer; render();
   } else if (act === 'longok' || act === 'x') {
-    const cur = document.querySelector('.focusable.focused');
+    const cur = document.querySelector('#screen .focusable.focused');
     if (state.drawer) { showToast('已呼出系统输入法搜索应用'); return; }
     if (cur) showToast(`打开「${cur.dataset.name}」菜单：投到外屏 / 应用详情 / 固定到常用`);
   } else if (act === 'menu') {
     if (state.drawer && state.device === 'remote') {
-      state.catIdx = (state.catIdx + 1) % 5; render();
-      showToast(`≡ 已切换分类（第 ${state.catIdx+1} 项）`);
-    } else showToast('≡ 打开桌面设置：输出三态 0/1/2 · 深浅色 · 外屏 Dock 开关 · 恢复联想桌面');
+      showToast('≡ 切换下一个分类标签');
+    } else showToast('≡ 打开桌面设置：三态切换 · 深浅色 · 外屏 Dock 开关 · 恢复联想桌面');
   } else if (act === 'home') {
     showToast('房子键：回到桌面主屏（收起抽屉与菜单）');
     state.drawer = false; render();
   }
 }
 
-document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.onclick = () => { state.mode = b.dataset.mode; render(); });
+document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.onclick = () => {
+  const m = b.dataset.mode; state.mode = m;
+  if (m === 'extend') { state.extConnected = true; }
+  render();
+});
 document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.onclick = () => { state.theme = b.dataset.theme; render(); });
 document.querySelectorAll('.toolbar [data-device]').forEach(b => b.onclick = () => { state.device = b.dataset.device; render(); });
 document.getElementById('btn-drawer').onclick = () => { if (state.mode !== 'daily') state.mode = 'daily'; state.drawer = !state.drawer; render(); };
 document.getElementById('btn-extdock').onclick = () => { state.extDock = !state.extDock; if (state.mode !== 'extend') state.mode = 'extend'; render(); };
+document.getElementById('btn-handoff').onclick = () => toggleHandoff();
 
 document.getElementById('stage').addEventListener('click', e => {
   const t = e.target.closest('.focusable');
   if (!t) return;
-  document.querySelectorAll('.focusable.focused').forEach(x => x.classList.remove('focused'));
-  t.classList.add('focused');
-  pressAction('ok');
+  // 手指触摸直接操作所在屏，不改变手柄/遥控器的操控归属；但若当前屏被手柄接管高亮，临时允许点击触发
+  showToast(`触摸点击：${t.dataset.name}（触屏操作不改变手柄/遥控归属）`);
 });
 
 window.addEventListener('keydown', e => {
-  if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus('up'); }
+  if (e.key === 'Tab' || e.key === 'q' || e.key === 'Q') { e.preventDefault(); toggleHandoff(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus('up'); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus('down'); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); moveFocus('left'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); moveFocus('right'); }
@@ -749,7 +906,10 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'l' || e.key === 'L') pressAction('longok');
   else if (e.key === 'y' || e.key === 'Y') { if (state.device !== 'remote') pressAction('y'); }
   else if (e.key === 'x' || e.key === 'X') pressAction('x');
-  else if (e.key === 'm' || e.key === 'M') pressAction('menu');
+  else if (e.key === 'm' || e.key === 'M') {
+    // 模拟长按≡菜单键切操控屏：Shift+M 或 Ctrl+M；普通 M 是单击菜单
+    if (e.shiftKey) toggleHandoff(); else pressAction('menu');
+  }
   else if (e.key === 'h' || e.key === 'H') pressAction('home');
 });
 
@@ -766,6 +926,7 @@ function pollPad(ts) {
     if (edge(2)) pressAction('x');
     if (edge(3)) pressAction('y');
     if (edge(9)) pressAction('menu');
+    if (edge(8)) pressAction('handoff'); // BUTTON_SELECT 切换操控目标
     const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
     let dir = null;
     if (btn(14) || lx < -0.55) dir = 'left';
@@ -786,6 +947,8 @@ requestAnimationFrame(pollPad);
   if (q.get('drawer') === '1') state.drawer = true;
   if (q.get('extDock') === '0') state.extDock = false;
   if (q.get('extConnected') === '1') state.extConnected = true;
+  if (q.get('controlTarget')) state.controlTarget = q.get('controlTarget');
+  if (q.get('drawer') === '1') state.drawer = true;
   if (q.get('focusZone')) state.zone = q.get('focusZone');
   if (q.get('focusIdx')) state.focusIdx = Number(q.get('focusIdx'));
   if (q.get('capture') === '1') document.body.classList.add('capture');

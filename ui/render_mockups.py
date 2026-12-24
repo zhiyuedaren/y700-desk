@@ -22,8 +22,10 @@ TARGETS = [
     ("04_extend_light.png", "mode=extend&theme=light&device=gamepad&focusZone=extdock&focusIdx=0", (1920, 1080)),
     ("05_extend_dark.png", "mode=extend&theme=dark&device=gamepad&focusZone=extdock&focusIdx=0", (1920, 1080)),
     ("06_extend_wallpaper_only.png", "mode=extend&theme=light&device=none&extDock=0", (1920, 1080)),
-    ("07_overview_screens.png", "mode=overview&theme=light&device=gamepad", (1920, 1240)),
+    ("07_overview_screens.png", "mode=overview&theme=light&device=gamepad&controlTarget=tablet", (1920, 1280)),
     ("08_remote_and_gamepad_keys.png", "mode=remap&theme=light&device=gamepad", (1920, 1340)),
+    ("09_ext_handoff_gamepad.png", "mode=handoff&theme=light&device=gamepad", (1920, 1620)),
+    ("10_ext_handoff_remote.png", "mode=handoff&theme=light&device=remote", (1920, 1620)),
 ]
 
 
