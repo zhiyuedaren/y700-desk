@@ -199,6 +199,7 @@ public class MainActivity extends Activity {
         view.setExternalMode(displayId != Display.DEFAULT_DISPLAY);
         applyImmersive();
         view.onModeChanged();
+        view.resetToHome();
         view.requestLayout();
     }
 

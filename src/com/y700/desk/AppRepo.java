@@ -22,9 +22,11 @@ import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -50,10 +52,14 @@ final class AppRepo {
     };
     private final List<Listener> listeners = new ArrayList<>();
 
+    static final int MAX_DOCK = 7;
+    static final int AREA_FAV = 1, AREA_DOCK = 2;
+
     volatile List<Item> all = new ArrayList<>();
     volatile Map<String, Item> byPkg = new ConcurrentHashMap<>();
     volatile List<Item> dock = new ArrayList<>();
     volatile boolean loading = false;
+    private final List<String> defaultDockPkgs = new ArrayList<>();
 
     AppRepo(Context c) {
         ctx = c.getApplicationContext();
@@ -153,7 +159,9 @@ final class AppRepo {
 
         all = list;
         byPkg = map;
-        dock = dk;
+        defaultDockPkgs.clear();
+        for (Item it : dk) if (it.pkg != null) defaultDockPkgs.add(it.pkg);
+        refreshDock();
         main.post(new Runnable() {
             @Override public void run() { loadIconsInBackground(); }
         });
@@ -327,15 +335,105 @@ final class AppRepo {
     }
 
     void toggleFavorite(String pkg) {
-        SharedPreferences sp = Store.sp(ctx);
-        // 若首次手动修改，以当前默认列表为基准
-        List<String> pkgs = new ArrayList<>();
-        for (Item it : favorites()) pkgs.add(it.pkg);
-        boolean removed = pkgs.remove(pkg);
-        if (!removed) pkgs.add(0, pkg);
+        List<String> favs = currentFavPkgs();
+        List<String> dk = currentDockPkgs();
+        if (favs.contains(pkg)) { favs.remove(pkg); persistBoth(favs, dk); }
+        else { placeApp(pkg, AREA_FAV, -1); }
+    }
+
+    private static String joinCsv(List<String> list) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < pkgs.size(); i++) { if (i > 0) sb.append(','); sb.append(pkgs.get(i)); }
-        sp.edit().putString("favs", sb.toString()).putBoolean("favs_user_set", true).apply();
+        for (int i = 0; i < list.size(); i++) { if (i > 0) sb.append(','); sb.append(list.get(i)); }
+        return sb.toString();
+    }
+
+    private List<String> csvToPkgs(String csv) {
+        List<String> out = new ArrayList<>();
+        if (csv != null && !csv.isEmpty()) {
+            for (String p : csv.split(",")) {
+                String t = p.trim();
+                if (!t.isEmpty() && !out.contains(t)) out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private List<String> currentFavPkgs() {
+        List<String> out = new ArrayList<>();
+        for (Item it : favorites()) out.add(it.pkg);
+        return out;
+    }
+
+    private List<String> currentDockPkgs() {
+        SharedPreferences sp = Store.sp(ctx);
+        List<String> raw;
+        if (sp.getBoolean("dock_user_set", false)) {
+            raw = csvToPkgs(sp.getString("dock", ""));
+        } else {
+            // 默认 Dock 与常用互斥：已被常用占用的应用不再重复出现在默认 Dock
+            Set<String> favSet = new HashSet<>(currentFavPkgs());
+            raw = new ArrayList<>();
+            for (String p : defaultDockPkgs) if (!favSet.contains(p)) raw.add(p);
+        }
+        // 只保留已安装应用（防止卸载后残留无效包名）
+        List<String> out = new ArrayList<>();
+        for (String p : raw) if (byPkg.containsKey(p) && !out.contains(p)) out.add(p);
+        return out;
+    }
+
+    void refreshDock() {
+        List<Item> dl = new ArrayList<>();
+        for (String p : currentDockPkgs()) {
+            Item it = byPkg.get(p);
+            if (it != null) dl.add(it);
+        }
+        dock = dl;
+    }
+
+    boolean isInDock(String pkg) {
+        if (pkg == null) return false;
+        for (Item it : dock) if (pkg.equals(it.pkg)) return true;
+        return false;
+    }
+
+    private void persistBoth(List<String> favs, List<String> dk) {
+        Store.sp(ctx).edit()
+                .putString("favs", joinCsv(favs)).putBoolean("favs_user_set", true)
+                .putString("dock", joinCsv(dk)).putBoolean("dock_user_set", true)
+                .apply();
+        refreshDock();
         notifyMain();
+    }
+
+    /** 将应用放到指定区（1=常用，2=Dock）的指定位置，自动从另一区移除，保证互斥。返回 false 表示目标已满未变更。 */
+    boolean placeApp(String pkg, int area, int insertIndex) {
+        if (pkg == null) return false;
+        List<String> favs = currentFavPkgs();
+        List<String> dk = currentDockPkgs();
+        favs.remove(pkg);
+        dk.remove(pkg);
+        if (area == AREA_DOCK) {
+            // 列表尚未落盘，容量不足直接 return 即无任何副作用
+            if (dk.size() >= MAX_DOCK) return false;
+            int pos = insertIndex < 0 ? dk.size() : Math.max(0, Math.min(insertIndex, dk.size()));
+            dk.add(pos, pkg);
+        } else {
+            int pos = insertIndex < 0 ? favs.size() : Math.max(0, Math.min(insertIndex, favs.size()));
+            favs.add(pos, pkg);
+        }
+        persistBoth(favs, dk);
+        return true;
+    }
+
+    void removeFromDock(String pkg) {
+        List<String> favs = currentFavPkgs();
+        List<String> dk = currentDockPkgs();
+        if (dk.remove(pkg)) persistBoth(favs, dk);
+    }
+
+    void removeFromFav(String pkg) {
+        List<String> favs = currentFavPkgs();
+        List<String> dk = currentDockPkgs();
+        if (favs.remove(pkg)) persistBoth(favs, dk);
     }
 }
