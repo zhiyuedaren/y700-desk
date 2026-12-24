@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Y700 Desk · UI 设计原型预览 v0.1</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+  :root {
+    --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  }
+  body {
+    font-family: var(--font);
+    background: #1a2234;
+    color: #eef3fc;
+    overflow: hidden;
+    user-select: none;
+  }
+  body.capture { background: transparent; }
+  body.capture .toolbar { display: none !important; }
+  body.capture #stage { margin: 0; }
+
+  /* 预览控制栏（仅浏览器打开时可见） */
+  .toolbar {
+    position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
+    z-index: 1000; display: flex; align-items: center; gap: 10px;
+    background: rgba(18, 26, 44, 0.92); backdrop-filter: blur(12px);
+    padding: 10px 16px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35); font-size: 13px; white-space: nowrap;
+  }
+  .toolbar .grp { display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
+  .toolbar button {
+    border: none; background: transparent; color: #c6d4ec; font-family: var(--font);
+    font-size: 12.5px; padding: 6px 11px; border-radius: 8px; cursor: pointer;
+  }
+  .toolbar button.active { background: #3b82ff; color: #fff; font-weight: 500; }
+  .toolbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.14); }
+  .toolbar .gstat { font-size: 12px; color: #8fb8ff; min-width: 90px; }
+
+  #stage { margin-top: 76px; display: flex; align-items: center; justify-content: center; width: 100vw; height: calc(100vh - 76px); }
+  body.capture #stage { width: auto; height: auto; }
+
+  /* 主题变量 */
+  .screen {
+    position: relative; overflow: hidden; font-family: var(--font);
+    --blue: #2b6bff;
+    --blue-strong: #1f56e0;
+    --blue-soft: rgba(43, 107, 255, 0.12);
+    --blue-glow: rgba(43, 107, 255, 0.28);
+  }
+  .screen.light {
+    --text-main: #17253f;
+    --text-sub: #637292;
+    --text-faint: #94a2bf;
+    --glass: rgba(255, 255, 255, 0.72);
+    --glass-strong: rgba(255, 255, 255, 0.90);
+    --glass-border: rgba(43, 107, 255, 0.13);
+    --card-hover: rgba(255, 255, 255, 0.85);
+    --focus-bg: rgba(255, 255, 255, 0.92);
+    --hint-bg: rgba(255, 255, 255, 0.82);
+    --key-badge-bg: #2b6bff;
+    --key-badge-fg: #ffffff;
+  }
+  .screen.dark {
+    --blue: #5ea2ff;
+    --blue-strong: #3b86ff;
+    --blue-soft: rgba(94, 162, 255, 0.15);
+    --blue-glow: rgba(94, 162, 255, 0.35);
+    --text-main: #edf4ff;
+    --text-sub: #9bb2d6;
+    --text-faint: #6f89b2;
+    --glass: rgba(22, 39, 68, 0.62);
+    --glass-strong: rgba(24, 43, 76, 0.88);
+    --glass-border: rgba(130, 180, 255, 0.18);
+    --card-hover: rgba(40, 70, 120, 0.6);
+    --focus-bg: rgba(34, 60, 106, 0.88);
+    --hint-bg: rgba(17, 31, 57, 0.85);
+    --key-badge-bg: #5ea2ff;
+    --key-badge-fg: #0b1730;
+  }
+
+  /* 壁纸 */
+  .wallpaper { position: absolute; inset: 0; }
+  .light .wallpaper {
+    background:
+      radial-gradient(ellipse 60% 50% at 82% 18%, rgba(122, 178, 255, 0.42), transparent 70%),
+      radial-gradient(ellipse 50% 45% at 15% 85%, rgba(155, 205, 255, 0.50), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 45% 40%, rgba(255, 255, 255, 0.95), rgba(255,255,255,0) 70%),
+      linear-gradient(135deg, #f7faff 0%, #eaf3ff 52%, #dcebff 100%);
+  }
+  .dark .wallpaper {
+    background:
+      radial-gradient(ellipse 65% 55% at 80% 15%, rgba(56, 122, 235, 0.32), transparent 68%),
+      radial-gradient(ellipse 55% 50% at 12% 90%, rgba(38, 100, 190, 0.30), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 50% 45%, rgba(40, 80, 150, 0.20), transparent 70%),
+      linear-gradient(145deg, #0b1529 0%, #102342 55%, #0c1b36 100%);
+  }
+  .wave-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  /* 顶部状态条 */
+  .statusbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 54px;
+    padding: 0 40px; display: flex; align-items: center; justify-content: space-between;
+    z-index: 5; font-size: 16px; color: var(--text-sub);
+  }
+  .status-left { display: flex; align-items: center; gap: 14px; }
+  .brand { font-weight: 700; color: var(--text-main); letter-spacing: 0.5px; font-size: 17px; }
+  .mode-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+    border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong);
+    font-size: 13px; font-weight: 500; border: 1px solid var(--glass-border);
+  }
+  .dark .mode-chip { color: #8ec2ff; }
+  .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .status-right { display: flex; align-items: center; gap: 16px; color: var(--text-main); font-weight: 500; }
+  .st-ico { display: inline-flex; align-items: center; gap: 4px; color: var(--text-sub); }
+
+  /* 顶部时钟与外屏状态区 */
+  .hero-row {
+    position: absolute; left: 48px; right: 48px; top: 78px; height: 184px;
+    display: flex; align-items: center; justify-content: space-between; z-index: 4;
+  }
+  .clock-box { display: flex; flex-direction: column; gap: 4px; }
+  .clock-time { font-size: 82px; font-weight: 300; letter-spacing: -2px; line-height: 1.05; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .clock-date { font-size: 20px; color: var(--text-sub); font-weight: 400; letter-spacing: 0.5px; }
+
+  .ext-card {
+    position: relative; width: 344px; height: 132px; border-radius: 26px;
+    background: var(--glass); backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border);
+    padding: 22px 24px; display: flex; align-items: center; gap: 18px;
+    box-shadow: 0 8px 30px rgba(43, 107, 255, 0.07);
+    transition: all 0.16s ease;
+  }
+  .ext-card .ext-ico {
+    width: 60px; height: 60px; border-radius: 16px; background: var(--blue-soft);
+    display: flex; align-items: center; justify-content: center; color: var(--blue); flex-shrink: 0;
+  }
+  .ext-title { font-size: 20px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
+  .ext-sub { font-size: 14px; color: var(--text-sub); }
+  .ext-arrow { position: absolute; right: 20px; top: 20px; color: var(--text-faint); font-size: 18px; }
+
+  /* 通用焦点样式（遥控器/手柄核心） */
+  .focusable { transition: transform 0.16s cubic-bezier(.2,.8,.2,1), background 0.16s, box-shadow 0.16s; }
+  .focusable.focused {
+    outline: none;
+  }
+  .ext-card.focused, .tile.focused, .chip.focused, .dock-item.focused {
+    background: var(--focus-bg);
+    box-shadow: 0 0 0 3px var(--blue), 0 12px 32px var(--blue-glow);
+  }
+  .ext-card.focused { transform: scale(1.03); }
+
+  /* 应用网格区 */
+  .grid-section { position: absolute; left: 48px; right: 48px; top: 278px; z-index: 4; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
+  .sec-title { font-size: 21px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 10px; }
+  .sec-count { font-size: 14px; font-weight: 400; color: var(--text-faint); }
+  .chips { display: flex; gap: 8px; }
+  .chip {
+    padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--text-sub);
+    background: var(--glass); border: 1px solid var(--glass-border); font-weight: 500;
+  }
+  .chip.active { background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .chip.active { color: #9ccaff; }
+
+  .app-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    grid-auto-rows: 168px; gap: 14px 20px;
+  }
+  .tile {
+    border-radius: 24px; border: 1.5px solid transparent;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative; cursor: pointer; padding-top: 6px;
+  }
+  .tile.focused { transform: translateY(-4px) scale(1.035); border-color: rgba(43,107,255,0.2); }
+  .icon-squircle {
+    width: 86px; height: 86px; border-radius: 23px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 20px rgba(20, 45, 95, 0.14), inset 0 1px 1px rgba(255,255,255,0.35);
+    position: relative; overflow: hidden; flex-shrink: 0;
+  }
+  .icon-squircle svg { width: 50px; height: 50px; }
+  .app-name { margin-top: 12px; font-size: 18px; font-weight: 500; color: var(--text-main); letter-spacing: 0.2px; }
+
+  /* ABXY 小图钉（对比模式 hint=pins） */
+  .pin-badge {
+    position: absolute; top: 10px; right: calc(50% - 48px);
+    width: 24px; height: 24px; border-radius: 50%;
+    background: #2b6bff; color: #fff; font-size: 13px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25); border: 2px solid rgba(255,255,255,0.9); z-index: 3;
+  }
+  .tile.focused .pin-badge { transform: scale(1.28); background: #1f56e0; box-shadow: 0 0 0 3px rgba(43,107,255,0.28), 0 3px 10px rgba(0,0,0,0.3); }
+  .tile.focused .pin-pop-unused {
+    position: absolute; bottom: 168px; left: 50%; transform: translateX(-50%);
+    background: var(--hint-bg); backdrop-filter: blur(10px);
+    padding: 6px 12px; border-radius: 12px; display: flex; gap: 10px;
+    box-shadow: 0 8px 24px rgba(20,50,120,0.18); border: 1px solid var(--glass-border);
+    white-space: nowrap; font-size: 13px; color: var(--text-main); z-index: 20;
+  }
+
+  /* 底部 Dock 与情境键位提示条 */
+  .bottom-area {
+    position: absolute; left: 0; right: 0; bottom: 26px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 6;
+  }
+  .hint-bar {
+    display: inline-flex; align-items: center; gap: 20px;
+    background: var(--hint-bg); backdrop-filter: blur(16px);
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    padding: 7px 22px; box-shadow: 0 4px 18px rgba(20,45,100,0.08);
+    color: var(--text-sub); font-size: 14px; font-weight: 500;
+  }
+  .hint-bar.hidden { visibility: hidden; }
+  .hint-item { display: inline-flex; align-items: center; gap: 8px; }
+  .keycap {
+    min-width: 25px; height: 25px; padding: 0 6px; border-radius: 50%;
+    background: var(--key-badge-bg); color: var(--key-badge-fg);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; box-shadow: 0 2px 5px rgba(43,107,255,0.25);
+  }
+  .keycap.pill { border-radius: 7px; font-size: 12px; padding: 0 7px; }
+
+  .dock {
+    display: flex; align-items: center; gap: 18px;
+    background: var(--glass); backdrop-filter: blur(24px);
+    border: 1px solid var(--glass-border); border-radius: 34px;
+    padding: 12px 26px; box-shadow: 0 14px 40px rgba(25, 60, 140, 0.13);
+  }
+  .dock-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 96px; height: 96px; border-radius: 22px; position: relative; border: 1.5px solid transparent;
+  }
+  .dock-item .icon-squircle { width: 56px; height: 56px; border-radius: 16px; box-shadow: 0 4px 12px rgba(20,45,95,0.12); }
+  .dock-item .icon-squircle svg { width: 32px; height: 32px; }
+  .dock-item .dock-label { font-size: 13px; margin-top: 6px; color: var(--text-main); font-weight: 500; }
+  .dock-item.focused { transform: translateY(-4px) scale(1.06); }
+  .dock-sep { width: 1.5px; height: 52px; background: var(--glass-border); margin: 0 2px; }
+
+  /* 全应用抽屉 */
+  .drawer {
+    position: absolute; inset: 0; z-index: 30; padding: 64px 48px 120px;
+    background: var(--glass-strong); backdrop-filter: blur(32px);
+    display: none; flex-direction: column;
+  }
+  .drawer.open { display: flex; }
+  .drawer-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; gap: 24px; }
+  .drawer-title { font-size: 30px; font-weight: 600; color: var(--text-main); }
+  .search-pill {
+    flex: 1; max-width: 420px; margin-left: 20px; height: 48px; border-radius: 999px;
+    background: var(--glass); border: 1.5px solid var(--glass-border);
+    display: flex; align-items: center; padding: 0 20px; gap: 10px; color: var(--text-faint); font-size: 16px;
+  }
+  .search-pill.focused { box-shadow: 0 0 0 3px var(--blue); color: var(--text-main); }
+  .drawer-grid {
+    display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 152px; gap: 16px 14px;
+    flex: 1; padding: 6px 4px;
+  }
+  .drawer .tile { height: 136px; border-radius: 20px; }
+  .drawer .icon-squircle { width: 64px; height: 64px; border-radius: 18px; }
+  .drawer .icon-squircle svg { width: 38px; height: 38px; }
+  .drawer .app-name { margin-top: 8px; font-size: 15px; }
+  .drawer-bottom { display: flex; justify-content: center; padding-top: 10px; }
+  .ext-screen .hint-bar { font-size: 17px; padding: 10px 28px; gap: 26px; }
+  .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .ext-screen .keycap.pill { font-size: 14px; }
+
+  /* Toast */
+  .toast {
+    position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+    background: rgba(18, 30, 55, 0.90); color: #fff; padding: 12px 26px;
+    border-radius: 999px; font-size: 16px; z-index: 200; display: none;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+  }
+
+  /* 扩展模式外接屏 16:9 */
+  .ext-screen { width: 1920px; height: 1080px; }
+  .ext-clock {
+    position: absolute; left: 110px; top: 88px; z-index: 5;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .ext-clock .t { font-size: 128px; font-weight: 300; letter-spacing: -3px; line-height: 1.0; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .ext-clock .d { font-size: 32px; color: var(--text-sub); font-weight: 400; letter-spacing: 1px; }
+
+  .ext-dock-wrap {
+    position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6;
+    display: flex; flex-direction: column; align-items: center; gap: 18px;
+  }
+  .ext-dock {
+    display: flex; align-items: center; gap: 28px; padding: 20px 38px; border-radius: 40px;
+    background: var(--glass); backdrop-filter: blur(26px); border: 1px solid var(--glass-border);
+    box-shadow: 0 20px 60px rgba(15, 40, 100, 0.18);
+  }
+  .ext-dock .dock-item { width: 112px; height: 106px; }
+  .ext-dock .dock-item .icon-squircle { width: 68px; height: 68px; border-radius: 19px; }
+  .ext-dock .dock-item .icon-squircle svg { width: 38px; height: 38px; }
+  .ext-dock .dock-label { font-size: 16px; }
+
+  /* Overview 设计总览板 */
+  .overview { width: 1920px; height: 1240px; background: #f2f6fd; color: #17253f; padding: 46px 56px; position: relative; overflow: hidden; }
+  .ov-head h1 { font-size: 38px; font-weight: 600; color: #142240; letter-spacing: 0.5px; }
+  .ov-head p { font-size: 20px; color: #5b6d8f; margin-top: 8px; }
+  .ov-cards { display: flex; gap: 44px; margin-top: 36px; }
+  .ov-panel { flex: 1; background: #fff; border-radius: 28px; padding: 28px; box-shadow: 0 12px 36px rgba(30,60,120,0.07); border: 1px solid rgba(43,107,255,0.10); }
+  .ov-panel h2 { font-size: 25px; font-weight: 600; color: #17253f; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .ov-panel .sub { font-size: 17px; color: #637292; margin-bottom: 20px; }
+  .device-frame { border-radius: 20px; overflow: hidden; position: relative; box-shadow: 0 6px 20px rgba(0,0,0,0.14); }
+  .ov-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .ov-badge { background: #eef4ff; color: #245de6; padding: 7px 14px; border-radius: 10px; font-size: 16px; font-weight: 500; }
+  .ov-bottom { display: flex; gap: 28px; margin-top: 30px; }
+  .ov-box { flex: 1; background: #fff; border-radius: 22px; padding: 22px 26px; border: 1px solid rgba(43,107,255,0.10); }
+  .ov-box h3 { font-size: 21px; color: #17253f; margin-bottom: 12px; }
+  .ov-box ul { list-style: none; font-size: 16px; color: #4d5d7d; line-height: 1.85; }
+  .keycap-sm {
+    display: inline-flex; min-width: 24px; height: 25px; border-radius: 7px; background: #2b6bff; color: #fff;
+    align-items: center; justify-content: center; font-size: 13px; font-weight: 700; padding: 0 9px; margin-right: 6px; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar" id="toolbar">
+  <div class="grp" id="grp-mode">
+    <button data-mode="daily">日常桌面 (0)</button>
+    <button data-mode="extend">扩展模式外屏 (2)</button>
+    <button data-mode="overview">双屏总览说明</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp" id="grp-theme">
+    <button data-theme="light">白蓝浅色</button>
+    <button data-theme="dark">深蓝深色</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp" id="grp-hint">
+    <button data-hint="bar">底栏情境提示（推荐）</button>
+    <button data-hint="pins">图标 ABXY 图钉</button>
+    <button data-hint="off">纯触屏无提示</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp">
+    <button id="btn-drawer">全部应用抽屉 (Y)</button>
+    <button id="btn-extdock">外屏极简 Dock</button>
+  </div>
+  <div class="gstat" id="gstat">键盘方向键可试</div>
+</div>
+
+<div id="stage"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ==================== 图标矢量库（纯 SVG 设计稿） ==================== */
+const ICONS = {
+  bili: `<rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"/><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"/><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"/><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  mpv: `<circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M21 16l13 9-13 9z" fill="currentColor"/>`,
+  wechat: `<path d="M20 14c-7 0-12 4.4-12 9.8 0 3 1.6 5.7 4.2 7.4l-1 4.3 4.8-2.3c1.3.4 2.6.6 4 .6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 20c-6.2 0-11 4.1-11 9.2s4.8 9.2 11 9.2c1.6 0 3.2-.3 4.6-.8l4.4 2.1-.9-4c2.3-1.6 3.9-4 3.9-6.5 0-5.1-5.3-9.2-12-9.2z" fill="currentColor" opacity="0.9"/><circle cx="17" cy="22" r="1.8" fill="currentColor"/><circle cx="24" cy="22" r="1.8" fill="currentColor"/>`,
+  quark: `<circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"/><path d="M33 17l-5 11-11 5 5-11z" fill="currentColor"/>`,
+  gallery: `<rect x="7" y="9" width="36" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="3.2"/><circle cx="18" cy="19" r="3.5" fill="currentColor"/><path d="M10 36l10-10 7 7 6-6 7 9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>`,
+  files: `<path d="M8 15a4 4 0 014-4h9l4 5h12a4 4 0 014 4v17a4 4 0 01-4 4H12a4 4 0 01-4-4V15z" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/>`,
+  camera: `<path d="M9 17h6l3-4h14l3 4h6a2 2 0 012 2v18a2 2 0 01-2 2H9a2 2 0 01-2-2V19a2 2 0 012-2z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25" cy="28" r="8" fill="none" stroke="currentColor" stroke-width="3"/>`,
+  game: `<path d="M15 18h20a9 9 0 018.7 11.2l-2 7.5a4 4 0 01-6.8 1.8L31 35h-12l-3.9 3.5a4 4 0 01-6.8-1.8l-2-7.5A9 9 0 0115 18z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M16 26h7M19.5 22.5v7M31 24v.1M34 27v.1" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>`,
+  music: `<path d="M18 35V13l20-4v22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="14" cy="35" rx="5" ry="4" fill="currentColor"/><ellipse cx="34" cy="31" rx="5" ry="4" fill="currentColor"/>`,
+  store: `<path d="M10 19h30l-2.5 21h-25z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M18 19v-3a7 7 0 0114 0v3" fill="none" stroke="currentColor" stroke-width="3"/>`,
+  browser: `<circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"/><ellipse cx="25" cy="25" rx="9" ry="19" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M6 25h38M9 15h32M9 35h32" stroke="currentColor" stroke-width="2.6"/>`,
+  settings: `<circle cx="25" cy="25" r="7" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M25 6v5M25 39v5M6 25h5M39 25h5M11.5 11.5l3.5 3.5M35 35l3.5 3.5M38.5 11.5L35 15M15 35l-3.5 3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>`,
+  allapps: `<rect x="8" y="8" width="13" height="13" rx="4" fill="currentColor"/><rect x="29" y="8" width="13" height="13" rx="4" fill="currentColor"/><rect x="8" y="29" width="13" height="13" rx="4" fill="currentColor"/><rect x="29" y="29" width="13" height="13" rx="4" fill="currentColor"/>`,
+  monitor: `<rect x="6" y="10" width="38" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 42h12M25 36v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  calendar: `<rect x="8" y="11" width="34" height="32" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 20h34M16 7v7M34 7v7" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><rect x="20" y="26" width="10" height="10" rx="2" fill="currentColor"/>`,
+  clock: `<circle cx="25" cy="26" r="17" fill="none" stroke="currentColor" stroke-width="3.2"/><path d="M25 16v10l7 5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7l-4 4M35 7l4 4" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  netease: `<circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"/><path d="M20 18c8-4 13 4 6 8-5 3-4 9 4 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>`,
+  reading: `<path d="M25 14c-4-3-10-3-16-2v26c6-1 12-1 16 2 4-3 10-3 16-2V12c-6-1-12-1-16 2z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M25 14v26" stroke="currentColor" stroke-width="3"/>`,
+  map: `<path d="M8 13l11-4 12 4 11-4v28l-11 4-12-4-11 4V13z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M19 9v28M31 13v28" stroke="currentColor" stroke-width="2.6"/>`,
+  notes: `<rect x="10" y="8" width="30" height="34" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M16 17h18M16 24h18M16 31h11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  calculator: `<rect x="11" y="7" width="28" height="36" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><rect x="16" y="12" width="18" height="8" rx="2" fill="currentColor"/><path d="M17 27h2M24 27h2M31 27h2M17 34h2M24 34h2M31 34h2" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>`,
+  terminal: `<rect x="7" y="10" width="36" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 19l6 6-6 6M24 31h11" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+  film: `<rect x="8" y="8" width="34" height="34" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M16 8v34M34 8v34M8 17h8M8 25h8M8 33h8M34 17h8M34 25h8M34 33h8" stroke="currentColor" stroke-width="2.6"/>`,
+  fitness: `<path d="M14 19v12M36 19v12M8 22v6M42 22v6M14 25h22" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>`,
+  mail: `<rect x="7" y="12" width="36" height="26" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M9 15l16 12 16-12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  weather: `<circle cx="20" cy="20" r="7" fill="currentColor"/><path d="M16 36h19a7 7 0 001-13.9A9 9 0 0019 22a6 6 0 00-3 14z" fill="none" stroke="currentColor" stroke-width="3"/>`,
+  translate: `<path d="M9 12h20M19 8v4M12 12c2 8 7 13 13 15M27 12c-2 8-8 14-15 17" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M27 24l7 17M29 34h10M33 24l7 17" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>`,
+  recorder: `<rect x="19" y="7" width="12" height="22" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M13 22a12 12 0 0024 0M25 34v8M19 42h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>`,
+  remote: `<rect x="16" y="5" width="18" height="40" rx="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="25" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="20" cy="26" r="2" fill="currentColor"/><circle cx="30" cy="26" r="2" fill="currentColor"/>`
+};
+
+const APPS_HOME = [
+  { name: '哔哩哔哩', icon: 'bili', bg: 'linear-gradient(145deg,#ff8fc7,#fb5ca4)', fg: '#fff' },
+  { name: '视界 MPV', icon: 'mpv', bg: 'linear-gradient(145deg,#3b4c6b,#1e2a44)', fg: '#64d2ff' },
+  { name: '微信', icon: 'wechat', bg: 'linear-gradient(145deg,#3ee87a,#14bd5b)', fg: '#fff' },
+  { name: '夸克', icon: 'quark', bg: 'linear-gradient(145deg,#4da6ff,#1d6bff)', fg: '#fff' },
+  { name: '图库', icon: 'gallery', bg: 'linear-gradient(145deg,#ffb46b,#f67845)', fg: '#fff' },
+  { name: '文件管理', icon: 'files', bg: 'linear-gradient(145deg,#ffd15c,#f5a623)', fg: '#5b3b00' },
+  { name: '相机', icon: 'camera', bg: 'linear-gradient(145deg,#67758f,#3e495e)', fg: '#fff' },
+  { name: '游戏助手', icon: 'game', bg: 'linear-gradient(145deg,#7c6bff,#4b3bff)', fg: '#fff' },
+  { name: '应用中心', icon: 'store', bg: 'linear-gradient(145deg,#45c8ff,#2284f5)', fg: '#fff' },
+  { name: '日历', icon: 'calendar', bg: 'linear-gradient(145deg,#ffffff,#eef3fc)', fg: '#2b6bff' },
+];
+
+const APPS_ALL_EXTRA = [
+  { name: '浏览器', icon: 'browser', bg: 'linear-gradient(145deg,#56b8ff,#2582ff)', fg: '#fff' },
+  { name: '设置', icon: 'settings', bg: 'linear-gradient(145deg,#8e9bb3,#5d6b85)', fg: '#fff' },
+  { name: '网易云音乐', icon: 'music', bg: 'linear-gradient(145deg,#ff6b6b,#e02020)', fg: '#fff' },
+  { name: '时钟', icon: 'clock', bg: 'linear-gradient(145deg,#2f3d57,#1c263b)', fg: '#ffb347' },
+  { name: '阅读', icon: 'reading', bg: 'linear-gradient(145deg,#5ad2a0,#20a374)', fg: '#fff' },
+  { name: '地图', icon: 'map', bg: 'linear-gradient(145deg,#66d17a,#2ea65a)', fg: '#fff' },
+  { name: '便签', icon: 'notes', bg: 'linear-gradient(145deg,#ffe27a,#ffc93d)', fg: '#6b4c00' },
+  { name: '计算器', icon: 'calculator', bg: 'linear-gradient(145deg,#7c8ba1,#4f5d75)', fg: '#fff' },
+  { name: '终端', icon: 'terminal', bg: 'linear-gradient(145deg,#2d3748,#161d2b)', fg: '#4ade80' },
+  { name: '本地视频', icon: 'film', bg: 'linear-gradient(145deg,#5c7cfa,#3b5bdb)', fg: '#fff' },
+  { name: '健身', icon: 'fitness', bg: 'linear-gradient(145deg,#ff9f43,#ee5a24)', fg: '#fff' },
+  { name: '邮箱', icon: 'mail', bg: 'linear-gradient(145deg,#48b4ff,#1d7bf2)', fg: '#fff' },
+  { name: '天气', icon: 'weather', bg: 'linear-gradient(145deg,#7cc6ff,#3a8ef6)', fg: '#fff' },
+  { name: '翻译', icon: 'translate', bg: 'linear-gradient(145deg,#5ac8fa,#0088ff)', fg: '#fff' },
+  { name: '录音机', icon: 'recorder', bg: 'linear-gradient(145deg,#ff7b7b,#e84545)', fg: '#fff' },
+  { name: '遥控器', icon: 'remote', bg: 'linear-gradient(145deg,#64748b,#334155)', fg: '#fff' },
+  { name: '相册精选', icon: 'gallery', bg: 'linear-gradient(145deg,#c084fc,#9333ea)', fg: '#fff' },
+  { name: '音乐电台', icon: 'music', bg: 'linear-gradient(145deg,#f472b6,#db2777)', fg: '#fff' },
+  { name: '云盘', icon: 'files', bg: 'linear-gradient(145deg,#38bdf8,#0284c7)', fg: '#fff' },
+  { name: '工具箱', icon: 'allapps', bg: 'linear-gradient(145deg,#94a3b8,#64748b)', fg: '#fff' },
+  { name: '模拟器', icon: 'game', bg: 'linear-gradient(145deg,#a78bfa,#7c3aed)', fg: '#fff' },
+  { name: '串流', icon: 'monitor', bg: 'linear-gradient(145deg,#22d3ee,#0891b2)', fg: '#fff' },
+];
+
+const DOCK_APPS = [
+  { name: '浏览器', icon: 'browser', bg: 'linear-gradient(145deg,#56b8ff,#2582ff)', fg: '#fff' },
+  { name: '图库', icon: 'gallery', bg: 'linear-gradient(145deg,#ffb46b,#f67845)', fg: '#fff' },
+  { name: '文件', icon: 'files', bg: 'linear-gradient(145deg,#ffd15c,#f5a623)', fg: '#5b3b00' },
+  { name: '设置', icon: 'settings', bg: 'linear-gradient(145deg,#8e9bb3,#5d6b85)', fg: '#fff' },
+];
+
+const state = {
+  mode: 'daily', theme: 'light', hint: 'bar',
+  drawer: false, extDock: false, focusIdx: 0, zone: 'grid',
+  gConnected: false
+};
+
+function iconSvg(app, style='') {
+  return `<div class="icon-squircle" style="background:${app.bg};color:${app.fg};${style}"><svg viewBox="0 0 50 50" fill="none">${ICONS[app.icon]}</svg></div>`;
+}
+
+function hintBarHtml(items) {
+  if (state.hint !== 'bar') return `<div class="hint-bar hidden"></div>`;
+  return `<div class="hint-bar">` + items.map(h =>
+    `<span class="hint-item"><span class="keycap ${h.pill ? 'pill' : ''}">${h.k}</span>${h.t}</span>`
+  ).join('') + `</div>`;
+}
+
+function renderDaily() {
+  const isLight = state.theme === 'light';
+  const time = '15:43';
+  const dateStr = '12月24日 星期四';
+
+  const tiles = APPS_HOME.map((a, i) => `
+    <div class="tile focusable" data-kind="app" data-idx="${i}" data-zone="grid" data-name="${a.name}">
+      ${state.hint === 'pins' ? `<div class="pin-badge">A</div>` : ''}
+      ${iconSvg(a)}
+      <div class="app-name">${a.name}</div>
+    </div>`).join('');
+
+  const dock = DOCK_APPS.map((a, i) => `
+    <div class="dock-item focusable" data-kind="app" data-idx="${i}" data-zone="dock" data-name="${a.name}">
+      ${iconSvg(a)}
+      <div class="dock-label">${a.name}</div>
+    </div>`).join('') + `
+    <div class="dock-sep"></div>
+    <div class="dock-item focusable" data-kind="allapps" data-zone="dock" data-name="全部应用">
+      ${iconSvg({ icon: 'allapps', bg: 'var(--blue-soft)', fg: '#2b6bff' })}
+      <div class="dock-label" style="color:var(--blue)">全部应用</div>
+    </div>`;
+
+  const hints = state.drawer
+    ? [{k:'A', t:'打开'}, {k:'LB/RB', t:'切分类', pill:true}, {k:'Y', t:'返回主屏'}, {k:'B', t:'返回'}]
+    : [
+        {k:'A', t:'打开'},
+        ...(extConnected() ? [{k:'X', t:'投到外屏'}] : []),
+        {k:'Y', t:'全部应用'},
+        {k:'Menu', t:'桌面设置', pill:true}
+      ];
+
+  const drawerHtml = `
+    <div class="drawer ${state.drawer ? 'open' : ''}" id="drawer">
+      <div class="drawer-top">
+        <div style="display:flex;align-items:center">
+          <div class="drawer-title">全部应用</div>
+          <div class="search-pill focusable" data-zone="search" data-name="搜索应用"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21" stroke-linecap="round"/></svg> 搜索应用名称…（按 X 输入）</div>
+        </div>
+        <div class="chips">
+          <span class="chip active">全部</span><span class="chip">影音娱乐</span><span class="chip">游戏</span><span class="chip">社交</span><span class="chip">效率工具</span>
+        </div>
+      </div>
+      <div class="drawer-grid">
+        ${[...APPS_HOME, ...APPS_ALL_EXTRA].map((a, i) => `
+          <div class="tile focusable" data-kind="app" data-zone="drawer" data-idx="${i}" data-name="${a.name}">
+            ${iconSvg(a)}<div class="app-name">${a.name}</div>
+          </div>`).join('')}
+      </div>
+      <div class="drawer-bottom">${hintBarHtml([
+        {k:'A', t:'打开应用'}, {k:'X', t:'搜索筛选'}, {k:'LB/RB', t:'切换分类', pill:true}, {k:'B', t:'返回桌面'}
+      ])}</div>
+    </div>`;
+
+  return `
+    <div class="screen ${state.theme}" id="screen" style="width:1520px;height:952px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
+          <path d="M-50,720 C350,560 620,860 1050,680 C1260,590 1420,560 1600,600 L1600,960 L-50,960 Z"
+                fill="${isLight ? 'rgba(43,107,255,0.06)' : 'rgba(94,162,255,0.07)'}"/>
+          <path d="M-50,760 C380,620 660,900 1100,720 C1300,640 1460,630 1600,660"
+                fill="none" stroke="${isLight ? 'rgba(43,107,255,0.14)' : 'rgba(94,162,255,0.18)'}" stroke-width="2"/>
+        </svg>
+      </div>
+
+      <div class="statusbar">
+        <div class="status-left">
+          <span class="brand">Y700 Desk</span>
+          <span class="mode-chip"><span class="mode-dot"></span>日用模式</span>
+        </div>
+        <div class="status-right">
+          <span class="st-ico" title="手柄">
+            <svg width="24" height="24" viewBox="0 0 50 50">${ICONS.game}</svg>
+          </span>
+          <span class="st-ico">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 8.8a15 15 0 0120 0M5.5 12.5a10 10 0 0113 0M9 16.2a5 5 0 016 0"/><circle cx="12" cy="19.5" r="1.2" fill="currentColor"/></svg>
+          </span>
+          <span class="st-ico">
+            <svg width="28" height="18" viewBox="0 0 30 18"><rect x="1" y="2" width="25" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="4.5" width="19" height="9" rx="2" fill="currentColor"/><rect x="27" y="6" width="2.5" height="6" rx="1" fill="currentColor"/></svg>
+            80%
+          </span>
+          <span style="font-size:18px;color:var(--text-main)">${time}</span>
+        </div>
+      </div>
+
+      <div class="hero-row">
+        <div class="clock-box">
+          <div class="clock-time">${time}</div>
+          <div class="clock-date">${dateStr} &nbsp;·&nbsp; 晚好，准备做点什么？</div>
+        </div>
+        <div class="ext-card focusable" id="ext-card" data-zone="hero" data-name="外接显示器">
+          <div class="ext-arrow">›</div>
+          <div class="ext-ico"><svg width="32" height="32" viewBox="0 0 50 50">${ICONS.monitor}</svg></div>
+          <div>
+            <div class="ext-title">外接显示器</div>
+            <div class="ext-sub">${extConnected() ? '已连接 · 当前扩展模式' : '未连接 · 点按设置有线投屏'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-section">
+        <div class="sec-head">
+          <div class="sec-title">常用应用 <span class="sec-count">方向键移动焦点</span></div>
+          <div class="chips">
+            <span class="chip active">常用</span><span class="chip">最近使用</span>
+          </div>
+        </div>
+        <div class="app-grid">${tiles}</div>
+      </div>
+
+      <div class="bottom-area">
+        ${hintBarHtml(hints)}
+        <div class="dock">${dock}</div>
+      </div>
+
+      ${drawerHtml}
+    </div>`;
+}
+
+function extConnected() {
+  return state.extConnected === true;
+}
+
+function renderExtend() {
+  const isLight = state.theme === 'light';
+  const hints = [{k:'A', t:'打开'}, {k:'Y', t:'应用列表'}, {k:'X', t:'切换输出模式'}, {k:'Menu', t:'设置', pill:true}];
+
+  return `
+    <div class="screen ext-screen ${state.theme}" id="screen">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <!-- 精致几何流光山脉/丝带壁纸 -->
+          <defs>
+            <linearGradient id="wg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="${isLight ? '#7db5ff' : '#2a6be6'}" stop-opacity="${isLight ? '0.55' : '0.65'}"/>
+              <stop offset="100%" stop-color="${isLight ? '#c6e2ff' : '#153d85'}" stop-opacity="${isLight ? '0.18' : '0.45'}"/>
+            </linearGradient>
+            <linearGradient id="wg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="${isLight ? '#4a90ff' : '#3d8bff'}" stop-opacity="${isLight ? '0.38' : '0.55'}"/>
+              <stop offset="100%" stop-color="${isLight ? '#a8d1ff' : '#132d61'}" stop-opacity="${isLight ? '0.20' : '0.30'}"/>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#wg1)"/>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#wg2)"/>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380"
+                fill="none" stroke="${isLight ? 'rgba(255,255,255,0.75)' : 'rgba(140,195,255,0.35)'}" stroke-width="2.5"/>
+        </svg>
+      </div>
+
+      <div class="ext-clock">
+        <div class="t">15:43</div>
+        <div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div>
+      </div>
+
+      ${state.extDock ? `
+      <div class="ext-dock-wrap">
+        ${hintBarHtml(hints)}
+        <div class="ext-dock">
+          ${[...DOCK_APPS.slice(0,2), APPS_HOME[0], APPS_HOME[1], DOCK_APPS[3]].map((a,i) => `
+            <div class="dock-item focusable" data-zone="extdock" data-idx="${i}" data-name="${a.name}">
+              ${iconSvg(a)}<div class="dock-label">${a.name}</div>
+            </div>`).join('')}
+          <div class="dock-sep"></div>
+          <div class="dock-item focusable" data-zone="extdock" data-idx="5" data-name="全部应用">
+            ${iconSvg({icon:'allapps',bg:'var(--blue-soft)',fg:'#2b6bff'})}<div class="dock-label">全部</div>
+          </div>
+        </div>
+      </div>` : `
+      <div class="ext-dock-wrap">
+        <div class="hint-bar" style="${state.hint === 'off' ? 'display:none' : ''};opacity:0.92">
+          <span class="hint-item"><span class="keycap">A</span>打开应用</span>
+          <span class="hint-item"><span class="keycap">Y</span>全部应用</span>
+          <span class="hint-item"><span class="keycap">X</span>切换输出模式</span>
+        </div>
+      </div>`}
+    </div>`;
+}
+
+function renderOverview() {
+  return `
+  <div class="overview" id="screen">
+    <div class="ov-head">
+      <h1>Y700 Desk · 双屏状态与扩展模式整体关系</h1>
+      <p>一套桌面 App 管三个状态：0 日用模式 ｜ 1 插线镜像（预留） ｜ 2 插线扩展模式（本图所示骨架阶段）</p>
+    </div>
+
+    <div class="ov-cards">
+      <div class="ov-panel">
+        <h2>平板屏（手持端）<span class="ov-badge">保持日常桌面骨架</span></h2>
+        <div class="sub">外接屏进入扩展模式后，平板自己依然是一张可正常用的桌面，只是顶部「外接显示器」卡片变成已连接状态</div>
+        <div class="device-frame" style="width:824px;height:516px">
+          <div style="transform:scale(0.541);transform-origin:top left;width:1520px;height:952px">
+            ${renderDaily().replace('未连接 · 点按设置有线投屏', '已连接 · 扩展模式 · 点击切换').replace('日用模式</span>', '扩展模式 (state 2)</span>')}
+          </div>
+        </div>
+        <div class="ov-badges">
+          <span class="ov-badge">平板可独立使用 / 也可一键切到「看外屏画面+触控」</span>
+        </div>
+      </div>
+
+      <div class="ov-panel">
+        <h2>显示器外屏（输出端）<span class="ov-badge">我们自己的空壁纸桌面</span></h2>
+        <div class="sub">外接屏改跑我们自己的副屏桌面（替代联想副屏桌面，预期联想白色 Dock 随之退场，v0.2 真机确认）</div>
+        <div class="device-frame" style="width:824px;height:464px;background:#0b1529">
+          <div style="width:1920px;height:1080px;transform:scale(0.4292);transform-origin:top left" class="screen ${state.theme}">
+            <div class="wallpaper">
+              <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+                <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="${state.theme==='light'?'rgba(77,145,255,0.35)':'rgba(61,139,255,0.45)'}"/>
+              </svg>
+            </div>
+            <div class="ext-clock"><div class="t">15:43</div><div class="d">12月24日 星期四 &nbsp;·&nbsp; 扩展桌面</div></div>
+          </div>
+        </div>
+        <div class="ov-badges">
+          <span class="ov-badge">阶段 1：纯壁纸 + 角落小时钟</span>
+          <span class="ov-badge">阶段 2（可选）：底部悬浮极简 Dock</span>
+          <span class="ov-badge">点击图标 → 外屏原生全屏打开 App</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="ov-bottom">
+      <div class="ov-box">
+        <h3>手柄 + 遥控器通用键位（Xbox/Android 标准布局）</h3>
+        <ul>
+          <li><span class="keycap-sm">十字/摇杆</span>方向键移动焦点（网格按方向最近邻，不跨行乱跳）</li>
+          <li><span class="keycap-sm">A</span>确认 / 打开应用 &nbsp;&nbsp; <span class="keycap-sm">B</span>返回上一级 / 关闭抽屉回主屏</li>
+          <li><span class="keycap-sm">X</span>投到外屏（仅插线时提示点亮）&nbsp; <span class="keycap-sm">Y</span>打开/关闭全部应用抽屉</li>
+          <li><span class="keycap-sm">LB/RB</span>抽屉内切分类 &nbsp; <span class="keycap-sm">Menu/Start</span>菜单/Start 键打开桌面设置（含 3 态切换）</li>
+        </ul>
+      </div>
+      <div class="ov-box" style="flex:1.15">
+        <h3>ABXY 提示策略：推荐「情境式底栏提示条」</h3>
+        <ul>
+          <li>图标干净不贴字母（贴近 Xbox / Switch 主机桌面审美），只在底栏提示当前可执行的键</li>
+          <li>提示随状态自动增减：未插线时只显示 <b>A 打开 / Y 全部应用</b>，插线后自动出现 <b>X 投到外屏</b></li>
+          <li>纯触屏操作或几秒无按键时可自动变淡；手柄一连上自动亮起（设置里可固定常显或关闭）</li>
+        </ul>
+      </div>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const stage = document.getElementById('stage');
+  if (state.mode === 'daily') stage.innerHTML = renderDaily();
+  else if (state.mode === 'extend') stage.innerHTML = renderExtend();
+  else stage.innerHTML = renderOverview();
+
+  document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === state.mode));
+  document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
+  document.querySelectorAll('.toolbar [data-hint]').forEach(b => b.classList.toggle('active', b.dataset.hint === state.hint));
+  document.getElementById('btn-drawer').classList.toggle('active', state.drawer);
+  document.getElementById('btn-extdock').classList.toggle('active', state.extDock);
+
+  if (state.mode !== 'overview') applyInitialFocus();
+}
+
+function visibleFocusables() {
+  const sel = state.drawer ? '#drawer .focusable' : '.focusable';
+  return [...document.querySelectorAll(sel)].filter(el => !el.closest('#drawer') || state.drawer);
+}
+
+function applyInitialFocus() {
+  const all = visibleFocusables();
+  if (!all.length) return;
+  if (state.drawer) {
+    // 默认落在抽屉网格的第一个（跳过搜索框 index 0）
+    const target = all.find(e => e.dataset.zone === 'drawer') || all[0];
+    target.classList.add('focused');
+    state.focusedEl = target;
+    return;
+  }
+  // 按 state.zone + idx 找
+  let target = all.find(e => e.dataset.zone === state.zone && Number(e.dataset.idx || 0) === state.focusIdx);
+  if (!target) target = all[0];
+  target.classList.add('focused');
+  state.focusedEl = target;
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.style.display = 'none', 1600);
+}
+
+/* 几何空间焦点导航：上下左右按真实像素方向找最近元素（天然支持网格/Dock/卡片间移动） */
+function moveFocus(dir) {
+  const all = visibleFocusables();
+  if (!all.length) return;
+  const cur = document.querySelector('.focusable.focused') || all[0];
+  const r0 = cur.getBoundingClientRect();
+  const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of all) {
+    if (el === cur) continue;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    const dx = ex - cx, dy = ey - cy;
+    let ok = false, score = 0;
+    if (dir === 'left' && dx < -8) { ok = true; score = Math.abs(dx) + Math.abs(dy) * 2.6; }
+    if (dir === 'right' && dx > 8) { ok = true; score = Math.abs(dx) + Math.abs(dy) * 2.6; }
+    if (dir === 'up' && dy < -8) { ok = true; score = Math.abs(dy) + Math.abs(dx) * 1.4; }
+    if (dir === 'down' && dy > 8) { ok = true; score = Math.abs(dy) + Math.abs(dx) * 1.4; }
+    if (ok && score < bestScore) { bestScore = score; best = el; }
+  }
+  if (best) {
+    cur.classList.remove('focused');
+    best.classList.add('focused');
+    state.zone = best.dataset.zone;
+    state.focusIdx = Number(best.dataset.idx || 0);
+    state.focusedEl = best;
+  }
+}
+
+function pressButton(btn) {
+  if (state.mode === 'overview') return;
+  if (btn === 'a') {
+    const cur = document.querySelector('.focusable.focused');
+    if (!cur) return;
+    if (cur.dataset.kind === 'allapps') {
+      state.drawer = true; render(); return;
+    }
+    if (cur.id === 'ext-card') {
+      state.extConnected = !state.extConnected;
+      showToast(state.extConnected ? '已切换预览：已连接外接显示器（可看提示条多出 X 投屏）' : '已断开外接显示器预览');
+      render(); return;
+    }
+    showToast(`▶ 打开应用：${cur.dataset.name}`);
+  } else if (btn === 'b') {
+    if (state.drawer) { state.drawer = false; render(); showToast('已返回主桌面'); }
+    else showToast('已在桌面主屏（再按 Home 回桌面）');
+  } else if (btn === 'y') {
+    state.drawer = !state.drawer;
+    render();
+  } else if (btn === 'x') {
+    if (state.mode === 'daily') {
+      showToast(extConnected() ? '⇢ 将应用投到外接显示器全屏播放' : '未连接显示器：可在右上角外接卡片预览连接效果');
+    } else {
+      showToast('切换输出模式：日用 (0) / 镜像 (1) / 扩展 (2)');
+    }
+  } else if (btn === 'start') {
+    showToast('≡ 打开桌面设置：主题深浅色 / 输出三态切换 / 恢复联想桌面');
+  }
+}
+
+document.querySelectorAll('.toolbar [data-mode]').forEach(b => b.onclick = () => { state.mode = b.dataset.mode; render(); });
+document.querySelectorAll('.toolbar [data-theme]').forEach(b => b.onclick = () => { state.theme = b.dataset.theme; render(); });
+document.querySelectorAll('.toolbar [data-hint]').forEach(b => b.onclick = () => { state.hint = b.dataset.hint; render(); });
+document.getElementById('btn-drawer').onclick = () => { if (state.mode !== 'daily') state.mode = 'daily'; state.drawer = !state.drawer; render(); };
+document.getElementById('btn-extdock').onclick = () => { state.extDock = !state.extDock; if (state.mode !== 'extend') state.mode = 'extend'; render(); };
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus('up'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus('down'); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); moveFocus('left'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); moveFocus('right'); }
+  else if (e.key === 'Enter') { e.preventDefault(); pressButton('a'); }
+  else if (e.key === 'Escape') { e.preventDefault(); pressButton('b'); }
+  else if (e.key === 'y' || e.key === 'Y') pressButton('y');
+  else if (e.key === 'x' || e.key === 'X') pressButton('x');
+  else if (e.key === 'm' || e.key === 'M') pressButton('start');
+});
+
+/* 实时手柄支持（预览原型专用，方便直接插手柄体验） */
+const padPrev = {};
+let axisCooldown = 0;
+window.addEventListener('gamepadconnected', () => { state.gConnected = true; updateGStat(); });
+window.addEventListener('gamepaddisconnected', () => { state.gConnected = false; updateGStat(); });
+function updateGStat() {
+  const el = document.getElementById('gstat');
+  if (el) el.textContent = state.gConnected ? '🎮 手柄已连接可玩' : '键盘方向键可试';
+}
+function pollPad(ts) {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = [...pads].find(Boolean);
+  if (gp) {
+    const btn = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const edge = i => { const now = btn(i); const prev = padPrev[i]; padPrev[i] = now; return now && !prev; };
+    if (edge(0)) pressButton('a');
+    if (edge(1)) pressButton('b');
+    if (edge(2)) pressButton('x');
+    if (edge(3)) pressButton('y');
+    if (edge(9)) pressButton('start');
+    const lx = gp.axes[0] || 0, ly = gp.axes[1] || 0;
+    let dir = null;
+    if (btn(14) || lx < -0.55) dir = 'left';
+    else if (btn(15) || lx > 0.55) dir = 'right';
+    else if (btn(12) || ly < -0.55) dir = 'up';
+    else if (btn(13) || ly > 0.55) dir = 'down';
+    if (dir && ts > axisCooldown) { moveFocus(dir); axisCooldown = ts + 200; }
+  }
+  requestAnimationFrame(pollPad);
+}
+requestAnimationFrame(pollPad);
+
+/* URL 参数驱动（用于批量出图 & 分享指定视图链接） */
+(function initFromUrl() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('mode')) state.mode = q.get('mode');
+  if (q.get('theme')) state.theme = q.get('theme');
+  if (q.get('hint')) state.hint = q.get('hint');
+  if (q.get('drawer') === '1') state.drawer = true;
+  if (q.get('extDock') === '1') state.extDock = true;
+  if (q.get('extConnected') === '1') state.extConnected = true;
+  if (q.get('focusZone')) state.zone = q.get('focusZone');
+  if (q.get('focusIdx')) state.focusIdx = Number(q.get('focusIdx'));
+  if (q.get('capture') === '1') document.body.classList.add('capture');
+  render();
+})();
+</script>
+</body>
+</html>

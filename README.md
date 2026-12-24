@@ -27,21 +27,27 @@
 2. **`docs/upstream-research.md`** — **前置研究成果与借鉴索引**：逐项列出老项目可复用的类、函数、守护协议与调研文档的本地路径 + GitHub 永久链接（精确到行号）+ 借鉴原因。
 3. **`docs/roadmap.md`** — **演进路线与桌面接管设计**：从 v0.1 简单桌面开始的分阶段计划、`HOME`/`SECONDARY_HOME` 接管原理、全面屏手势风险与一键恢复 ZUI 契约。
 4. **`docs/decisions/0001-desktop-as-default-launcher.md`** — **架构决策记录（ADR）**：记录为什么从老项目拆出独立默认桌面、为什么否决继续打补丁/强藏 ZUI Dock/回到 VD 镜像/全套重写等替代方案。
+5. **`docs/ui-design-v0.1.md`** 与 **`ui/preview.html`** — **UI 设计规范与可交互原型**（日常桌面/全部应用抽屉/扩展模式，白蓝浅色与深蓝深色双主题；手柄与遥控器全键位支持、情境式 ABXY 提示条；HTML 原型可用键盘或真手柄直接试玩）。
 
-## 2.1 当前仓库文件结构（初始化基线）
+## 2.1 当前仓库文件结构
 
 ```
 y700-desk/
 ├── .gitignore                                  # 忽略构建产物、tmp 临时文件与 IDE 配置
 ├── README.md                                   # 项目定位、双项目关系、文档导航
 ├── AGENTS.md                                   # 给后续 AI 的强制操作手册（硬约束、跨仓契约、工具链与坑位红线）
-└── docs/
-    ├── upstream-research.md                    # 前置研究成果索引（老仓库本地路径 + GitHub 固定 commit 永久链接 + 借鉴原因）
-    ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
-    └── decisions/
-        └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
+├── docs/
+│   ├── upstream-research.md                    # 前置研究成果索引（老仓库本地路径 + GitHub 固定 commit 永久链接 + 借鉴原因）
+│   ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
+│   ├── ui-design-v0.1.md                       # UI v0.1 设计规范（尺寸 token、配色、手柄/遥控器键位与焦点导航规则）
+│   └── decisions/
+│       └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
+└── ui/                                         # UI 设计稿与可交互 HTML 原型（尚无安卓工程代码）
+    ├── preview.html                            # 可交互原型（支持键盘与真手柄试玩、深浅色/提示样式切换）
+    ├── render_mockups.py                       # 调用本机 Chrome/Edge 重新生成设计稿 PNG 的辅助脚本
+    └── 01_*.png ~ 08_*.png                     # 日常/抽屉/扩展模式浅深双色、外屏 Dock 变体、总览与图钉对比图
 ```
-> 按用户当前指令，**本阶段不放任何代码**（不含 Java、bat、sh 或脚本文件），只建立文档与互链基线，等待下一步命令。
+> 当前仍处于 **UI 评审阶段**：只有设计原型和文档，**未写任何安卓桌面 App 代码**，等待用户确认 UI 方向后再落工程代码。
 
 ## 3. 与老项目快速直达链接
 
