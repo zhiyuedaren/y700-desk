@@ -1,7 +1,8 @@
-# 任务栏（Taskbar）UI 草稿 v0.1（2026-12-25 · 待评审）
+# 任务栏（Taskbar）UI v0.1（2026-12-25 · 已评审并落地实现）
 
-> 需求：长按房子键呼出一个自建任务栏，列出**运行中任务**并提供「关闭 / 重新投放到主屏或副屏」操作，同时作为**简易系统资源占用可视化入口**；要带情境提示条，支持遥控器 + 手柄（第一版先支持遥控器）。
+> 需求：长按房子键呼出一个自建任务栏，列出**运行中任务**并提供「关闭 / 重新投放到主屏或副屏」操作，同时作为**简易系统资源占用可视化入口**；要带情境提示条，支持遥控器（第一版）+ 手柄（二期）。
 > 背景：`com.zui.launcher` 已整包禁用，联想 `RecentsActivity` 与手势上滑均不可用；普通 App 也拿不到可控的最近任务界面。
+> 落地状态：**2026-12-25 已实现并真机验证通过**（实现细节与实测结论见文末第 6 节）。用户评审追加要求：资源条加入 **GPU 占用**；**当前操控权在哪一屏，任务栏就在哪一屏打开，两屏平等操控**（以 `control_ext` 决定，而非输入焦点屏）。
 
 ## 1. 设计稿
 
@@ -20,11 +21,12 @@
 
 - 全屏半透明压暗遮罩（盖在当前桌面或第三方 App 之上），居中大毛玻璃面板（圆角 44px）。
 - **顶部**：任务栏图标 + 标题「任务栏」+ 副标题（长按房子键呼出 · 当前屏 · N 个运行中任务）；右侧 `● 资源实时刷新` 胶囊 + `≡ 清理全部` 键位提示胶囊。
-- **系统资源条**（4 张卡片，每秒刷新）：
+- **系统资源条**（5 张卡片，每秒刷新；平板 1520×952 画布自动收窄）：
   1. CPU 使用率（大数字 % + 进度条 + 「8 核 · 1 秒采样」）
-  2. 内存占用（已用 / 总量 GB + 进度条 + 可用）
-  3. 存储空间（已用 / 总量 GB + 进度条 + 可用）
-  4. 电池电量（% + 进度条 + 温度 / 充电状态）
+  2. GPU 占用（% + 进度条 + 「734 / 1100 MHz」，读 kgsl-3d0 节点）
+  3. 内存占用（已用 / 总量 GB + 进度条 + 可用）
+  4. 存储空间（已用 / 总量 GB + 进度条 + 可用）
+  5. 电池电量（% + 进度条 + 「23℃ · 未充电」）
 - **运行中任务区**：横向 5 张卡片（超出可左右翻页，与主屏常用区交互一致）。卡片含：
   - 应用图标 + 右上角「● 当前前台」标记 + 所在屏徽标（`外接屏` 蓝色 / `平板` 青绿色）
   - 应用名（22px）+ 当前页面/任务标题
@@ -45,7 +47,7 @@
 
 | 操作 | 行为 |
 |---|---|
-| **长按房子键（≥520ms）** | 在当前焦点屏（`dumpsys input` 的 `FocusedDisplayId`）呼出任务栏；再次长按房子键或按返回关闭 |
+| **长按房子键（≥520ms）** | 在**当前操控权所在屏**（`control_ext=true` → 外接屏，否则平板 0）呼出任务栏；再次长按房子键或按返回关闭 |
 | **短按房子键（<520ms 松手）** | 保持原行为：回到当前屏桌面首页 |
 | 方向键 ←/→ | 在任务卡之间移动焦点（或操作条按钮之间移动） |
 | 方向键 ↓ / ↑ | 焦点在任务卡 ↔ 操作条之间移动 |
@@ -53,7 +55,7 @@
 | ≡（MENU 短按） | 清理全部（弹出二次确认，默认焦点「取消」；`≡` 长按仍为切换操控屏） |
 | 返回 | 操作条 → 回任务卡；任务卡 → 关闭任务栏；弹窗 → 取消 |
 
-## 4. 技术路线初步分析（供确认，不在本轮落地）
+## 4. 技术路线初步分析（已按此落地，最终实现见第 6 节）
 
 1. **触发**：`HomeKeyDaemon` 已独占 grab 房子键（内核 `KEY_HOME=102` 本地消费）。在现有 102/172 分支上加按住计时：<520ms 松手照旧广播 `HOME_RESET`；≥520ms 判定长按，广播/拉起任务栏；松手不重复触发。
 2. **浮层**：当前屏可能是第三方 App（B 站 / MPV）全屏，需要盖在最上层。建议 App 内新增透明主题 `TaskbarActivity`（独立 `taskAffinity`、`excludeFromRecents=true`），由守护/广播 `am start --display <focusedDisplayId> --windowingMode 1 -n com.y700.desk/.TaskbarActivity` 拉起；关闭即 `finish()` 回到原 App。当前前台是本 App 桌面时可直接走 DeskView 内部状态（更顺滑）。
@@ -71,3 +73,25 @@
 4. 资源条 4 项（CPU / 内存 / 存储 / 电量+温度）够不够？需要再加网速 / 刷新率 / GPU 吗？
 5. 平板主屏（1520×952 设计画布）是否也要同样任务栏？（草稿暂按外屏 1920×1080 出图；确认后按宽高重排 4 张卡 + 面板边距自适应。）
 6. 房子键长按阈值 520ms（与菜单键长按一致）是否合适？
+
+## 6. 已落地实现与真机验证（2026-12-25）
+
+### 6.1 代码结构
+
+| 文件 | 职责 |
+|---|---|
+| `src/com/y700/desk/TaskbarActivity.java` | 半透明任务栏浮层 Activity（`Theme.Y700Taskbar`、独立 `taskAffinity=com.y700.desk.taskbar`、`singleTask`、`resizeableActivity=false` 走不可缩放豁免避免外屏 52px 标题栏）。处理遥控器按键分发、开/关切换（`onNewIntent`）、操控权切换时 `dismissIfOpen()`；Host 操作：`openTask`（`ActivityManager.moveTaskToFront`）、`moveTaskToDisplay`（目标屏 `am start`/`ExtAppLauncher.launchBlocking`，校验后移除旧任务）、`closeTask`、`closeAllTasks`。 |
+| `src/com/y700/desk/TaskbarView.java` | 自绘 UI + 状态机：标题/5 张资源卡/任务卡（5 张横向分页）/操作条/确认弹窗/情境提示条/toast，支持遥控器方向键焦点（任务区↔操作条↔弹窗）与基础触摸。 |
+| `src/com/y700/desk/TaskbarData.java` | 后台每 ~1.2s 采集：`am stack list` 解析双屏任务、前台判定、`pidof`+`/proc` RSS/CPU ticks、GPU/kgsl、`/proc/stat`、`/proc/meminfo`、`StatFs`、BatteryManager。 |
+| `src/com/y700/desk/TaskbarOps.java` | root `app_process` 反射 `ActivityTaskManager.removeTask(taskId)`，输出 `REMOVE_OK=N`。 |
+| `HomeKeyDaemon.java` | 房子键（102/172）改为 520ms 定时：<520ms 松手保持原回主页；≥520ms 调 `openTaskbarOnControlDisplay()` → `am start --display <resolveControlTargetDisplayId()> --windowingMode 1 -f 0x10000000 -n com.y700.desk/.TaskbarActivity`；长按后松手吞掉。 |
+| `HomeKeyReceiver.java` | 收到 `HANDOFF_CONTROL` 切换操控屏后调 `TaskbarActivity.dismissIfOpen()` 关闭旧屏任务栏。 |
+| `ExtAppLauncher.java` | 新增同步版 `launchBlocking(ctx, pkg, cls, extId)` 供投放外屏复用 freeform 自愈。 |
+
+### 6.2 真机验证清单（全部通过）
+
+- 外屏（display 153，2560×1440）与平板（display 0，3040×1904）均正常全屏渲染：5 资源卡（CPU/GPU/内存/存储/电池均出数）、任务卡、当前前台角标与屏徽标、操作条、底部遥控器提示条、清理全部二次确认弹窗、空态与 toast。
+- 遥控器真实链路（`sendevent` 物理节点 /dev/input/event10）：长按房子键在 `control_ext` 对应屏打开任务栏（`control_ext=false` 平板 0 / `true` 外接屏 153）、再次长按关闭；方向键移动焦点、↓ 进操作条、OK 确认；短按 ≡ 注入 `KEYCODE_MENU` 打开清理全部确认弹窗；长按 ≡ 切操控权并关闭旧屏任务栏。
+- 操作结果：打开并置前（跨屏任务仍留在原屏并置顶，不搬屏）；投到主屏 / 投到副屏（`am start` 复用已有任务时直接搬屏、新建任务时移除源屏旧任务，无重复任务）；关闭应用（`REMOVED <id>`）；清理全部（一次移除全部非本桌面任务，`REMOVE_OK=5`）。
+- 前台判定：仅每屏最顶层用户应用标「当前前台」（`am stack list` 每个任务常各占一个 RootTask，判定需按同屏 RootTask 顺序而非单个 RootTask 内首行）。
+- 已知取舍：资源采样与任务操作依赖 root（App 已授权 ZygiskSU）；单任务内存为 `VmRSS` 主进程口径，无主进程存活时显示 `—`；`am stack list` 输出超过 RootExec 32K 缓冲会截断，因此采集拆成多次小 root 命令。

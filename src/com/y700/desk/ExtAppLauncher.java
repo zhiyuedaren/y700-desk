@@ -79,6 +79,28 @@ final class ExtAppLauncher {
         return it.cls.startsWith(".") ? it.pkg + it.cls : it.cls;
     }
 
+    /** 任务栏「投到副屏」用：同步版（调用方已在后台线程），按 pkg/组件在目标屏拉起并做 freeform→全屏自愈。 */
+    static boolean launchBlocking(android.content.Context ctx, String pkg, String cls, int extId) {
+        try {
+            if (ctx == null || pkg == null || pkg.length() == 0 || extId <= 0) return false;
+            String apkPath = ctx.getApplicationInfo().sourceDir;
+            String clsArg = (cls != null && cls.length() > 0) ? cls : "-";
+            String cmd = "CLASSPATH='" + apkPath + "' /system/bin/app_process /system/bin "
+                    + "com.y700.desk.ExtAppLauncher " + pkg + " " + clsArg + " " + extId;
+            RootExec.Result r = RootExec.run(cmd, 25000);
+            boolean ok = r.ok && r.out != null && r.out.contains("LAUNCH_OK");
+            android.util.Log.i("Y700DeskFS", "ext launchBlocking pkg=" + pkg + " ext=" + extId + " ok=" + ok);
+            return ok;
+        } catch (Throwable t) {
+            android.util.Log.w("Y700DeskFS", "ext launchBlocking err", t);
+            return false;
+        }
+    }
+
+    static boolean injectFullscreenShortcutPub(int dispId) {
+        return injectFullscreenShortcut(dispId);
+    }
+
     static void launchFallback(Context host, AppRepo.Item it, int extId) {
         try {
             Intent l = new Intent(it.launch);

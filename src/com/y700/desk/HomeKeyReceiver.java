@@ -20,6 +20,8 @@ public class HomeKeyReceiver extends BroadcastReceiver {
             runOnMain(new Runnable() {
                 @Override public void run() {
                     ModeController.get(context).toggleControlExt(null); // 统一复用 App 控制权切换业务逻辑
+                    // 操控权已切到另一块屏：旧屏上若还开着任务栏，立即关闭（任务栏只在当前操控屏出现）
+                    TaskbarActivity.dismissIfOpen();
                 }
             });
         }

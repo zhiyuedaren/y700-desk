@@ -49,6 +49,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".TaskbarActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.y700.desk.taskbar"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="false"
+            android:theme="@style/Theme.Y700Taskbar"
+            android:configChanges="orientation|screenSize|screenLayout|density|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustNothing|stateAlwaysHidden" />
+
         <receiver
             android:name=".HomeKeyReceiver"
             android:exported="true">

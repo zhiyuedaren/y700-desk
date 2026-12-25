@@ -59,6 +59,11 @@ public class HomeKeyDaemon {
     private static final int BTN_TOUCH = 330;
     private static final int EVIOCGRAB = 0x40044590;
     private static final long MENU_LONG_MS = 520L;
+    // 房子键：短按松手回主页，长按 ≥520ms 在「当前操控权所在屏」呼出任务栏（2026-12-25 新增）
+    private static final long HOME_LONG_MS = 520L;
+    private static volatile boolean homePressed = false, homeLongFired = false;
+    private static volatile long homeDownMs = 0L;
+    private static ScheduledFuture<?> homeFuture = null;
     private static final int BADGE_PX = 112;
 
     private static final Pattern TOP_DISP_RE = Pattern.compile("FocusedDisplayId:\\s*(\\d+)");
@@ -273,15 +278,38 @@ public class HomeKeyDaemon {
             if (!remoteActive) remoteActive = true;
         }
 
-        // 1) 房子键：本地消费回主页，不注入系统
+        // 1) 房子键：短按松手回主页（沿用原逻辑）；长按 ≥520ms 在当前操控权所在屏呼出任务栏；全程本地消费不注入系统
         if (rawCode == KEY_HOME_LINUX || rawCode == KEY_HOMEPAGE_LINUX) {
             if (value == 1) {
                 remoteActive = true;
-                long now = SystemClock.uptimeMillis();
-                if (now - lastHomeMs > 350L) {
-                    lastHomeMs = now;
-                    onHouseDown(rawCode, holder);
+                if (homePressed) return; // 按住期间内核连发忽略
+                homePressed = true;
+                homeLongFired = false;
+                homeDownMs = SystemClock.uptimeMillis();
+                if (homeFuture != null) homeFuture.cancel(false);
+                homeFuture = scheduler.schedule(new Runnable() {
+                    @Override public void run() {
+                        synchronized (HomeKeyDaemon.class) {
+                            if (!homePressed || homeLongFired) return;
+                            homeLongFired = true;
+                            remoteActive = true;
+                        }
+                        openTaskbarOnControlDisplay();
+                    }
+                }, HOME_LONG_MS, TimeUnit.MILLISECONDS);
+            } else if (value == 0) {
+                boolean wasLong = homeLongFired;
+                homePressed = false;
+                homeLongFired = false;
+                if (homeFuture != null) { homeFuture.cancel(false); homeFuture = null; }
+                if (!wasLong) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastHomeMs > 350L) {
+                        lastHomeMs = now;
+                        onHouseDown(rawCode, holder);
+                    }
                 }
+                // 长按触发后松手：吞掉，不重复触发回主页
             }
             return;
         }
@@ -413,6 +441,13 @@ public class HomeKeyDaemon {
         System.out.println("house down code=" + rawCode + " -> target display " + displayId);
         execAsync("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN >/dev/null 2>&1");
         execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HOME_RESET --ei displayId " + displayId + " >/dev/null 2>&1");
+    }
+
+    /** 长按房子键：在「当前操控权所在屏」（control_ext=true → 外接屏，否则平板 0）拉起任务栏浮层。 */
+    private static void openTaskbarOnControlDisplay() {
+        int target = resolveControlTargetDisplayId();
+        System.out.println("house long-press -> open taskbar on display " + target);
+        execAsync("/system/bin/am start --display " + target + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.TaskbarActivity >/dev/null 2>&1");
     }
 
     private static void execAsync(String cmd) {
