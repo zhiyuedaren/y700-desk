@@ -12,6 +12,8 @@
 | `ui/13_taskbar_action_light.png` | 按 ↓ 进入任务操作条：焦点落在「关闭应用」，提示条同步变为操作态（方向键选择操作 / OK 确认 / ↑ 返回任务 / 返回关闭任务栏） |
 | `ui/14_taskbar_confirm_light.png` | 按 `≡` 清理全部 → 二次确认弹窗（默认焦点在「取消」） |
 
+**静态浏览页（推荐直接打开）**：`ui/taskbar.html` —— 单文件自包含，按从上到下顺序列出「① 主界面·浅色 ② 主界面·深色 ③ 任务操作聚焦 & 清理确认 ④ 界面构成说明 ⑤ 遥控器键位映射 ⑥ 技术路线与待确认点」，无需交互，浏览器打开即可浏览全部状态。
+
 交互原型：`ui/preview.html` 工具栏新增「任务栏（长按房子键）」模式，可用方向键 / Enter(OK) / Esc(返回) / M(≡) 试玩；URL 参数 `mode=taskbar&theme=light|dark&device=remote&tbIdx=2&tbFocus=task|action&tbActionIdx=0..3&confirm=1` 可直达各状态。
 
 ## 2. 界面结构（1920×1080 外屏基准）

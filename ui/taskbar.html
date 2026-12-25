@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Y700 Desk · 任务栏 UI 设计稿 v0.1</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+  :root { --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  body { font-family: var(--font); background: #1a2234; color: #eef3fc; overflow: auto; user-select: none; }
+  body.capture { background: transparent; }
+  body.capture .toolbar { display: none !important; }
+  body.capture #stage { margin: 0; width: auto; height: auto; }
+
+  .toolbar {
+    position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 1000;
+    display: flex; align-items: center; gap: 8px; background: rgba(18, 26, 44, 0.94);
+    backdrop-filter: blur(12px); padding: 9px 14px; border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    font-size: 12.5px; white-space: nowrap; max-width: 97vw; flex-wrap: wrap; justify-content: center;
+  }
+  .toolbar .grp { display: flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
+  .toolbar button { border: none; background: transparent; color: #c6d4ec; font-family: var(--font); font-size: 12px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+  .toolbar button.active { background: #3b82ff; color: #fff; font-weight: 500; }
+  .toolbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.14); }
+  .toolbar .gstat { font-size: 11.5px; color: #8fb8ff; }
+
+  #stage { margin-top: 68px; display: flex; align-items: center; justify-content: center; width: 100vw; height: calc(100vh - 68px); }
+
+  .screen { position: relative; overflow: hidden; font-family: var(--font); --blue: #2b6bff; --blue-strong: #1f56e0; --blue-soft: rgba(43,107,255,0.12); --blue-glow: rgba(43,107,255,0.28); }
+  .screen.light {
+    --text-main: #17253f; --text-sub: #637292; --text-faint: #94a2bf;
+    --glass: rgba(255,255,255,0.72); --glass-strong: rgba(255,255,255,0.90);
+    --glass-border: rgba(43,107,255,0.13); --focus-bg: rgba(255,255,255,0.92);
+    --hint-bg: rgba(255,255,255,0.86); --key-badge-bg: #2b6bff; --key-badge-fg: #ffffff;
+  }
+  .screen.dark {
+    --blue: #5ea2ff; --blue-strong: #3b86ff; --blue-soft: rgba(94,162,255,0.15); --blue-glow: rgba(94,162,255,0.35);
+    --text-main: #edf4ff; --text-sub: #9bb2d6; --text-faint: #6f89b2;
+    --glass: rgba(22,39,68,0.62); --glass-strong: rgba(24,43,76,0.88);
+    --glass-border: rgba(130,180,255,0.18); --focus-bg: rgba(34,60,106,0.88);
+    --hint-bg: rgba(17,31,57,0.88); --key-badge-bg: #5ea2ff; --key-badge-fg: #0b1730;
+  }
+  .touch-mode .focused { box-shadow: none !important; background: transparent !important; transform: none !important; border-color: transparent !important; }
+
+  .wallpaper { position: absolute; inset: 0; }
+  .light .wallpaper {
+    background:
+      radial-gradient(ellipse 60% 50% at 82% 18%, rgba(122,178,255,0.42), transparent 70%),
+      radial-gradient(ellipse 50% 45% at 15% 85%, rgba(155,205,255,0.50), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 45% 40%, rgba(255,255,255,0.95), rgba(255,255,255,0) 70%),
+      linear-gradient(135deg, #f7faff 0%, #eaf3ff 52%, #dcebff 100%);
+  }
+  .dark .wallpaper {
+    background:
+      radial-gradient(ellipse 65% 55% at 80% 15%, rgba(56,122,235,0.32), transparent 68%),
+      radial-gradient(ellipse 55% 50% at 12% 90%, rgba(38,100,190,0.30), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 50% 45%, rgba(40,80,150,0.20), transparent 70%),
+      linear-gradient(145deg, #0b1529 0%, #102342 55%, #0c1b36 100%);
+  }
+  .wave-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 54px; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; z-index: 5; font-size: 16px; color: var(--text-sub); }
+  .status-left { display: flex; align-items: center; gap: 14px; }
+  .brand { font-weight: 700; color: var(--text-main); letter-spacing: 0.5px; font-size: 17px; }
+  .mode-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 13px; font-weight: 500; border: 1px solid var(--glass-border); }
+  .dark .mode-chip { color: #8ec2ff; }
+  .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .status-right { display: flex; align-items: center; gap: 16px; color: var(--text-main); font-weight: 500; }
+  .st-ico { display: inline-flex; align-items: center; gap: 4px; color: var(--text-sub); }
+  .st-ico.connected { color: var(--blue); }
+
+  .hero-row { position: absolute; left: 48px; right: 48px; top: 78px; height: 184px; display: flex; align-items: center; justify-content: space-between; z-index: 4; }
+  .clock-box { display: flex; flex-direction: column; gap: 4px; }
+  .clock-time { font-size: 82px; font-weight: 300; letter-spacing: -2px; line-height: 1.05; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .clock-date { font-size: 20px; color: var(--text-sub); font-weight: 400; letter-spacing: 0.5px; }
+
+  .ext-card { position: relative; width: 344px; height: 132px; border-radius: 26px; background: var(--glass); backdrop-filter: blur(20px); border: 1px solid var(--glass-border); padding: 22px 24px; display: flex; align-items: center; gap: 18px; box-shadow: 0 8px 30px rgba(43,107,255,0.07); transition: all 0.16s ease; }
+  .ext-card .ext-ico { width: 60px; height: 60px; border-radius: 16px; background: var(--blue-soft); display: flex; align-items: center; justify-content: center; color: var(--blue); flex-shrink: 0; }
+  .ext-title { font-size: 20px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
+  .ext-sub { font-size: 14px; color: var(--text-sub); }
+  .ext-arrow { position: absolute; right: 20px; top: 20px; color: var(--text-faint); font-size: 18px; }
+
+  .focusable { transition: transform 0.16s cubic-bezier(.2,.8,.2,1), background 0.16s, box-shadow 0.16s; }
+  .ext-card.focused, .tile.focused, .chip.focused, .dock-item.focused {
+    background: var(--focus-bg); box-shadow: 0 0 0 3px var(--blue), 0 12px 32px var(--blue-glow);
+  }
+  .ext-card.focused { transform: scale(1.03); }
+
+  .grid-section { position: absolute; left: 48px; right: 48px; top: 278px; z-index: 4; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
+  .sec-title { font-size: 21px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 10px; }
+  .sec-count { font-size: 14px; font-weight: 400; color: var(--text-faint); }
+  .chips { display: flex; gap: 8px; }
+  .chip { padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--text-sub); background: var(--glass); border: 1px solid var(--glass-border); font-weight: 500; }
+  .chip.active { background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .chip.active { color: #9ccaff; }
+
+  .app-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 168px; gap: 14px 20px; }
+  .tile { border-radius: 24px; border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; cursor: pointer; padding-top: 6px; }
+  .tile.focused { transform: translateY(-4px) scale(1.035); border-color: rgba(43,107,255,0.2); }
+  .icon-squircle { width: 86px; height: 86px; border-radius: 23px; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(20,45,95,0.14), inset 0 1px 1px rgba(255,255,255,0.35); position: relative; overflow: hidden; flex-shrink: 0; }
+  .icon-squircle svg { width: 50px; height: 50px; }
+  .app-name { margin-top: 12px; font-size: 18px; font-weight: 500; color: var(--text-main); letter-spacing: 0.2px; }
+
+  .bottom-area { position: absolute; left: 0; right: 0; bottom: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 6; }
+  .hint-bar { display: inline-flex; align-items: center; gap: 20px; background: var(--hint-bg); backdrop-filter: blur(16px); border: 1px solid var(--glass-border); border-radius: 999px; padding: 7px 22px; box-shadow: 0 4px 18px rgba(20,45,100,0.08); color: var(--text-sub); font-size: 14px; font-weight: 500; }
+  .hint-item { display: inline-flex; align-items: center; gap: 8px; }
+  .keycap { min-width: 25px; height: 25px; padding: 0 6px; border-radius: 50%; background: var(--key-badge-bg); color: var(--key-badge-fg); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; box-shadow: 0 2px 5px rgba(43,107,255,0.25); }
+  .keycap.pill { border-radius: 8px; font-size: 12px; padding: 0 8px; }
+  .keycap svg { width: 15px; height: 15px; }
+  .keycap.okcap { font-size: 10px; letter-spacing: -0.3px; }
+
+  .dock-bar { display: flex; align-items: center; gap: 18px; background: var(--glass); backdrop-filter: blur(24px); border: 1px solid var(--glass-border); border-radius: 34px; padding: 12px 26px; box-shadow: 0 14px 40px rgba(25,60,140,0.13); }
+  .dock-item { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 22px; position: relative; border: 1.5px solid transparent; }
+  .dock-item .icon-squircle { width: 56px; height: 56px; border-radius: 16px; box-shadow: 0 4px 12px rgba(20,45,95,0.12); }
+  .dock-item .icon-squircle svg { width: 32px; height: 32px; }
+  .dock-item .dock-label { font-size: 13px; margin-top: 6px; color: var(--text-main); font-weight: 500; }
+  .dock-item.focused { transform: translateY(-4px) scale(1.06); }
+  .dock-sep { width: 1.5px; height: 52px; background: var(--glass-border); margin: 0 2px; }
+
+  .drawer { position: absolute; inset: 0; z-index: 30; padding: 64px 48px 34px; background: var(--glass-strong); backdrop-filter: blur(32px); display: none; flex-direction: column; }
+  .drawer.open { display: flex; }
+  .drawer-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; gap: 24px; }
+  .drawer-title { font-size: 30px; font-weight: 600; color: var(--text-main); }
+  .search-pill { flex: 1; max-width: 430px; margin-left: 20px; height: 48px; border-radius: 999px; background: var(--glass); border: 1.5px solid var(--glass-border); display: flex; align-items: center; padding: 0 20px; gap: 10px; color: var(--text-faint); font-size: 16px; }
+  .drawer-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 152px; gap: 16px 14px; flex: 1; padding: 6px 4px; }
+  .drawer .tile { height: 146px; border-radius: 20px; }
+  .drawer .icon-squircle { width: 64px; height: 64px; border-radius: 18px; }
+  .drawer .icon-squircle svg { width: 38px; height: 38px; }
+  .drawer .app-name { margin-top: 8px; font-size: 15px; }
+  .drawer-bottom { display: flex; justify-content: center; padding-top: 8px; }
+
+  /* ===== 任务栏（长按房子键呼出：运行中任务 + 系统资源 + 情境提示条） ===== */
+  .tb-screen { width: 1920px; height: 1080px; }
+  .tb-backdrop { position: absolute; inset: 0; z-index: 3; background: rgba(10,22,46,0.46); }
+  .dark .tb-backdrop { background: rgba(4,10,24,0.58); }
+  .tb-panel { position: absolute; left: 150px; top: 58px; width: 1620px; z-index: 6; border-radius: 44px; background: var(--glass-strong); border: 1px solid var(--glass-border); padding: 40px 54px 38px; box-shadow: 0 34px 90px rgba(8,22,55,0.38); display: flex; flex-direction: column; gap: 20px; }
+  .tb-head { display: flex; align-items: center; justify-content: space-between; }
+  .tb-title-wrap { display: flex; align-items: center; gap: 20px; }
+  .tb-logo { width: 66px; height: 66px; border-radius: 20px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; }
+  .tb-title { font-size: 42px; font-weight: 700; color: var(--text-main); letter-spacing: 1px; line-height: 1.08; }
+  .tb-sub { font-size: 19px; color: var(--text-sub); margin-top: 5px; }
+  .tb-head-right { display: flex; align-items: center; gap: 14px; }
+  .tb-chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 18px; font-weight: 600; border: 1px solid var(--glass-border); white-space: nowrap; }
+  .dark .tb-chip { color: #9ccaff; }
+  .tb-clean { display: inline-flex; align-items: center; gap: 10px; padding: 8px 18px 8px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-sub); font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .tb-clean .keycap { min-width: 28px; height: 28px; }
+  .tb-res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .tb-res-card { border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); padding: 16px 22px; display: flex; flex-direction: column; gap: 7px; }
+  .tb-res-top { display: flex; align-items: center; gap: 10px; font-size: 17px; color: var(--text-sub); font-weight: 500; }
+  .tb-res-ico { width: 30px; height: 30px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .tb-res-val { font-size: 32px; font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .tb-res-val small { font-size: 17px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
+  .tb-res-foot { display: flex; align-items: center; gap: 12px; }
+  .tb-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--blue-soft); overflow: hidden; }
+  .tb-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #58a6ff, var(--blue)); }
+  .tb-bar.warn i { background: linear-gradient(90deg, #ffb648, #f97316); }
+  .tb-res-sub { font-size: 14px; color: var(--text-faint); white-space: nowrap; }
+  .tb-sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2px; }
+  .tb-sec-title { font-size: 23px; font-weight: 700; color: var(--text-main); display: flex; align-items: baseline; gap: 10px; }
+  .tb-sec-title span { font-size: 16px; font-weight: 400; color: var(--text-faint); }
+  .tb-sec-hint { font-size: 16px; color: var(--text-faint); }
+  .tb-tasks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+  .tb-card { position: relative; border-radius: 24px; background: var(--glass); border: 1.5px solid var(--glass-border); padding: 18px 18px 16px; display: flex; flex-direction: column; min-height: 244px; }
+  .tb-card.focused { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 16px 36px var(--blue-glow); transform: translateY(-4px); }
+  .tb-card.selected { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 8px 24px var(--blue-glow); }
+  .tb-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .tb-card .icon-squircle { width: 62px; height: 62px; border-radius: 18px; box-shadow: 0 6px 16px rgba(20,45,95,0.14); }
+  .tb-card .icon-squircle svg { width: 36px; height: 36px; }
+  .tb-card-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .tb-card-cur { font-size: 13px; font-weight: 700; color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-card-cur { color: #9ccaff; }
+  .tb-screen-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--blue-soft); color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-screen-chip { color: #9ccaff; }
+  .tb-screen-chip.tab { background: rgba(13,148,136,0.13); color: #0d9488; }
+  .dark .tb-screen-chip.tab { background: rgba(13,148,136,0.22); color: #5bd6c8; }
+  .tb-card-name { margin-top: 14px; font-size: 22px; font-weight: 700; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-page { margin-top: 5px; font-size: 15px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-usage { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--glass-border); display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--text-faint); }
+  .tb-card-usage b { color: var(--text-main); font-weight: 600; margin-left: 3px; }
+  .tb-actions { border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-border); padding: 14px 20px; display: flex; align-items: center; gap: 18px; }
+  .tb-actions-label { font-size: 17px; color: var(--text-sub); white-space: nowrap; }
+  .tb-actions-label b { color: var(--text-main); font-weight: 700; }
+  .tb-actions-row { flex: 1; display: flex; align-items: center; gap: 12px; }
+  .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 15px 22px; border-radius: 18px; font-size: 18px; font-weight: 600; color: var(--text-main); background: var(--glass-strong); border: 1.5px solid var(--glass-border); white-space: nowrap; position: relative; }
+  .tb-btn.primary { background: var(--blue); color: #fff; border-color: transparent; box-shadow: 0 8px 22px var(--blue-glow); }
+  .tb-btn.danger { color: #dc3d43; border-color: rgba(220,61,67,0.28); background: rgba(220,61,67,0.07); }
+  .dark .tb-btn.danger { color: #ff8f93; background: rgba(220,61,67,0.14); border-color: rgba(255,143,147,0.28); }
+  .tb-btn.focused { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 12px 28px var(--blue-glow); transform: translateY(-2px); }
+  .tb-btn.primary.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px var(--blue), 0 14px 30px var(--blue-glow); }
+  .tb-btn.danger.focused { border-color: #dc3d43; box-shadow: 0 0 0 3px rgba(220,61,67,0.35), 0 12px 28px rgba(220,61,67,0.20); }
+  .tb-cur-tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .tb-cur-tag { color: #9ccaff; }
+  .tb-hint-wrap { position: absolute; left: 0; right: 0; bottom: 40px; z-index: 7; display: flex; justify-content: center; }
+  .tb-screen .hint-bar { font-size: 18px; padding: 11px 32px; gap: 30px; }
+  .tb-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .tb-screen .keycap.pill { font-size: 14px; }
+  .tb-screen .keycap.okcap { font-size: 11.5px; }
+  .tb-screen .keycap svg { width: 17px; height: 17px; }
+  .tb-modal-mask { position: absolute; inset: 0; z-index: 40; background: rgba(6,14,30,0.50); display: flex; align-items: center; justify-content: center; }
+  .tb-modal { width: 760px; border-radius: 36px; background: #f9fbff; border: 1px solid var(--glass-border); box-shadow: 0 30px 80px rgba(5,15,40,0.45); padding: 40px 44px 34px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .dark .tb-modal { background: #152a4b; }
+  .tb-modal-ico { width: 76px; height: 76px; border-radius: 50%; background: rgba(220,61,67,0.10); color: #dc3d43; display: flex; align-items: center; justify-content: center; }
+  .tb-modal-title { margin-top: 18px; font-size: 30px; font-weight: 700; color: var(--text-main); }
+  .tb-modal-desc { margin-top: 10px; font-size: 18px; color: var(--text-sub); line-height: 1.5; }
+  .tb-modal-btns { margin-top: 28px; display: flex; gap: 16px; }
+  .tb-modal-btns .tb-btn { min-width: 200px; padding: 16px 28px; font-size: 19px; }
+  .tb-modal-btns .tb-btn.danger-solid { background: #de3f45; color: #fff; border-color: transparent; box-shadow: 0 8px 22px rgba(222,63,69,0.28); }
+  .tb-modal-btns .tb-btn.danger-solid.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px #de3f45, 0 14px 30px rgba(222,63,69,0.30); }
+
+  .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: rgba(18,30,55,0.90); color: #fff; padding: 12px 26px; border-radius: 999px; font-size: 16px; z-index: 200; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+
+  .ext-screen { width: 1920px; height: 1080px; }
+  .ext-clock { position: absolute; left: 110px; top: 88px; z-index: 5; display: flex; flex-direction: column; gap: 10px; }
+  .ext-clock .t { font-size: 128px; font-weight: 300; letter-spacing: -3px; line-height: 1.0; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .ext-clock .d { font-size: 32px; color: var(--text-sub); font-weight: 400; letter-spacing: 1px; }
+  .ext-dock-wrap { position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .ext-dock { display: flex; align-items: center; gap: 28px; padding: 20px 38px; border-radius: 40px; background: var(--glass); backdrop-filter: blur(26px); border: 1px solid var(--glass-border); box-shadow: 0 20px 60px rgba(15,40,100,0.18); }
+  .ext-dock .dock-item { width: 112px; height: 106px; }
+  .ext-dock .dock-item .icon-squircle { width: 68px; height: 68px; border-radius: 19px; }
+  .ext-dock .dock-item .icon-squircle svg { width: 38px; height: 38px; }
+  .ext-dock .dock-label { font-size: 16px; }
+  .ext-screen .hint-bar { font-size: 17px; padding: 10px 28px; gap: 26px; }
+  .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .ext-screen .keycap.pill { font-size: 14px; }
+  .ext-screen .keycap.okcap { font-size: 11.5px; }
+  .ctrl-own-badge { display: inline-flex; align-items: center; gap: 6px; background: var(--blue); color: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 600; }
+  .ext-screen .ctrl-own-badge { font-size: 15px; padding: 4px 14px; }
+  .ctrl-switch-key { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 25px; padding: 0 8px; border-radius: 7px; border: 1.5px solid var(--blue); color: var(--blue-strong); font-size: 12px; font-weight: 700; background: var(--blue-soft); }
+  .dark .ctrl-switch-key { color: #9ccaff; }
+  .ext-screen .ctrl-switch-key { height: 30px; font-size: 14px; }
+  .standby-pill {
+    display: inline-flex; align-items: center; gap: 12px; padding: 9px 22px; border-radius: 999px;
+    background: var(--glass); backdrop-filter: blur(16px); border: 1.5px dashed var(--blue);
+    color: var(--text-sub); font-size: 15px; font-weight: 500; box-shadow: 0 4px 18px rgba(20,45,100,0.06);
+  }
+  .standby-pill .dot-gray { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+  .standby-pill b { color: var(--text-main); font-weight: 600; }
+  .ext-screen .standby-pill { font-size: 19px; padding: 12px 30px; gap: 16px; }
+  .ext-screen .standby-pill .ctrl-switch-key { height: 32px; font-size: 15px; }
+
+  .board { width: 1920px; background: #f2f6fd; color: #17253f; padding: 44px 56px; position: relative; overflow: hidden; }
+  .ov-head h1 { font-size: 38px; font-weight: 600; color: #142240; letter-spacing: 0.5px; }
+  .ov-head p { font-size: 20px; color: #5b6d8f; margin-top: 8px; }
+  .ov-cards { display: flex; gap: 40px; margin-top: 32px; }
+  .ov-panel { flex: 1; background: #fff; border-radius: 28px; padding: 26px; box-shadow: 0 12px 36px rgba(30,60,120,0.07); border: 1px solid rgba(43,107,255,0.10); }
+  .ov-panel h2 { font-size: 24px; font-weight: 600; color: #17253f; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .ov-panel .sub { font-size: 16px; color: #637292; margin-bottom: 18px; }
+  .device-frame { border-radius: 20px; overflow: hidden; position: relative; box-shadow: 0 6px 20px rgba(0,0,0,0.14); }
+  .ov-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .ov-badge { background: #eef4ff; color: #245de6; padding: 7px 14px; border-radius: 10px; font-size: 16px; font-weight: 500; }
+  .ov-bottom { display: flex; gap: 26px; margin-top: 26px; }
+  .ov-box { flex: 1; background: #fff; border-radius: 22px; padding: 22px 26px; border: 1px solid rgba(43,107,255,0.10); }
+  .ov-box h3 { font-size: 21px; color: #17253f; margin-bottom: 12px; }
+  .ov-box ul { list-style: none; font-size: 16px; color: #4d5d7d; line-height: 1.85; }
+
+  /* ===== 设计稿浏览页（ui/taskbar.html） ===== */
+  body.gal { background: #eef3fb; color: #17253f; overflow: auto; user-select: auto; font-family: var(--font); }
+  .gal-wrap { max-width: 1240px; margin: 0 auto; padding: 36px 26px 70px; }
+  .gal-hero { background: linear-gradient(135deg, #ffffff 0%, #eaf3ff 100%); border: 1px solid rgba(43,107,255,0.14); border-radius: 28px; padding: 30px 36px 28px; box-shadow: 0 14px 40px rgba(30,60,120,0.08); display: flex; justify-content: space-between; gap: 22px; align-items: flex-end; flex-wrap: wrap; }
+  .gal-hero h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.5px; color: #142240; }
+  .gal-hero .gal-sub { margin-top: 10px; font-size: 16px; color: #5b6d8f; line-height: 1.6; }
+  .gal-hero-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: 13.5px; color: #7d8cab; }
+  .gal-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: #eaf2ff; color: #245de6; font-size: 14px; font-weight: 600; }
+  .gal-toc { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .gal-toc a { text-decoration: none; font-size: 14px; font-weight: 600; color: #2b5bd7; background: #fff; border: 1px solid rgba(43,107,255,0.16); padding: 7px 14px; border-radius: 999px; }
+  .gal-sec { margin-top: 44px; }
+  .gal-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 18px; margin-bottom: 14px; flex-wrap: wrap; }
+  .gal-sec-head h2 { font-size: 24px; font-weight: 700; color: #142240; display: flex; align-items: center; gap: 10px; }
+  .gal-sec-head h2 .num { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 10px; background: #2b6bff; color: #fff; font-size: 15px; }
+  .gal-sec-head p { font-size: 14.5px; color: #637292; }
+  .shot { width: 100%; border-radius: 22px; overflow: hidden; box-shadow: 0 16px 46px rgba(25,55,120,0.16); border: 1px solid rgba(43,107,255,0.12); background: #dfe8f6; position: relative; }
+  .shot::before { content: ""; display: block; padding-top: 56.25%; }
+  .shot-in { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: top left; }
+  .shot-in .screen { width: 1920px; height: 1080px; }
+  .gal-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .gal-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: stretch; }
+  @media (max-width: 980px) { .gal-grid2 { grid-template-columns: 1fr; } .gal-grid3 { grid-template-columns: 1fr; } }
+  .gal-cap { margin-top: 10px; font-size: 14px; color: #637292; padding: 0 4px; }
+  .gal-cap b { color: #17253f; }
+  .gal-card { background: #fff; border-radius: 22px; border: 1px solid rgba(43,107,255,0.12); padding: 22px 26px; box-shadow: 0 10px 30px rgba(30,60,120,0.05); }
+  .gal-card h3 { font-size: 19px; font-weight: 700; color: #142240; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .gal-card h3 .dot { width: 8px; height: 8px; border-radius: 50%; background: #2b6bff; display: inline-block; }
+  .gal-card ul { margin: 0; padding-left: 19px; font-size: 15px; line-height: 1.9; color: #4b5d7e; }
+  .gal-card li b { color: #17253f; }
+  .gal-card ol { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.95; color: #4b5d7e; }
+  .gal-card ol b { color: #17253f; }
+  .gal-tbl { width: 100%; border-collapse: collapse; font-size: 15px; }
+  .gal-tbl th, .gal-tbl td { text-align: left; padding: 12px 14px; border-bottom: 1px solid #e6edfa; vertical-align: top; line-height: 1.65; }
+  .gal-tbl th { width: 220px; color: #5b6d8f; font-weight: 600; }
+  .gal-tbl td b { color: #17253f; }
+  .gal-tbl tr:last-child th, .gal-tbl tr:last-child td { border-bottom: none; }
+  .gal-badge { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #eaf2ff; color: #245de6; margin: 0 2px; white-space: nowrap; }
+  .gal-badge.red { background: #fdecec; color: #d33c42; }
+  .gal-badge.green { background: #e3f7f3; color: #0d9488; }
+  .gal-foot { margin-top: 46px; text-align: center; font-size: 13.5px; color: #8190ad; line-height: 1.8; }
+  .gal-note { margin-top: 12px; font-size: 14px; color: #637292; line-height: 1.7; }
+</style>
+</head>
+<body class="gal">
+<div class="gal-wrap">
+
+  <div class="gal-hero">
+    <div>
+      <h1>任务栏 · UI 设计稿 v0.1</h1>
+      <div class="gal-sub">长按房子键呼出 · 运行中任务管理（关闭 / 投到主屏 / 投到副屏）+ 简易系统资源可视化<br>第一版面向小米遥控器，情境式键位提示条随焦点状态自动切换</div>
+      <div class="gal-toc">
+        <a href="#s1">① 主界面 · 浅色</a>
+        <a href="#s2">② 主界面 · 深色</a>
+        <a href="#s3">③ 任务操作 · 清理确认</a>
+        <a href="#s4">④ 界面构成</a>
+        <a href="#s5">⑤ 遥控器键位</a>
+        <a href="#s6">⑥ 技术路线与待确认</a>
+      </div>
+    </div>
+    <div class="gal-hero-right">
+      <span class="gal-pill">1920×1080 外屏基准 · 静态稿（无需交互）</span>
+      <span>2026-12-25 · y700-desk · ui/taskbar.html</span>
+    </div>
+  </div>
+
+  <section class="gal-sec" id="s1">
+    <div class="gal-sec-head">
+      <h2><span class="num">1</span>主界面 · 白蓝浅色</h2>
+      <p>当前屏 = 外接屏；焦点落在任务卡「视界 MPV TV」，下方操作条对选中任务生效</p>
+    </div>
+    <div class="shot"><div class="shot-in"><div id="screen">
+    <div class="screen tb-screen light" style="width:1920px;height:1080px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="twg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#7db5ff" stop-opacity="0.55"></stop>
+              <stop offset="100%" stop-color="#c6e2ff" stop-opacity="0.18"></stop>
+            </linearGradient>
+            <linearGradient id="twg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#4a90ff" stop-opacity="0.38"></stop>
+              <stop offset="100%" stop-color="#a8d1ff" stop-opacity="0.20"></stop>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#twg1)"></path>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#twg2)"></path>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2.5"></path>
+        </svg>
+      </div>
+      <div class="tb-backdrop"></div>
+      <div class="tb-panel">
+        <div class="tb-head">
+          <div class="tb-title-wrap">
+            <div class="tb-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"></rect><path d="M3 9h18"></path><path d="M6.5 6.5h.01M9 6.5h.01" stroke-linecap="round" stroke-width="2.6"></path></svg></div>
+            <div>
+              <div class="tb-title">任务栏</div>
+              <div class="tb-sub">长按房子键呼出 &nbsp;·&nbsp; 当前屏：外接屏 &nbsp;·&nbsp; 5 个运行中任务</div>
+            </div>
+          </div>
+          <div class="tb-head-right">
+            <span class="tb-chip">● 资源实时刷新</span>
+            <span class="tb-clean"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span>
+          </div>
+        </div>
+        <div class="tb-res">
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg></span>CPU 使用率</div>
+      <div class="tb-res-val">18<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:18%"></i></div><span class="tb-res-sub">8 核 · 1 秒采样</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2.5"></rect><path d="M7 17v3M12 17v3M17 17v3M7.5 11h2M11 11h2M14.5 11h2"></path></svg></span>内存占用</div>
+      <div class="tb-res-val">7.4<small>/ 12 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:62%"></i></div><span class="tb-res-sub">可用 4.6 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg></span>存储空间</div>
+      <div class="tb-res-val">132<small>/ 256 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:52%"></i></div><span class="tb-res-sub">可用 124 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="5" y="10" width="10" height="4" rx="1" fill="currentColor" stroke="none"></rect><path d="M21.5 10.5v3"></path></svg></span>电池电量</div>
+      <div class="tb-res-val">80<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:80%"></i></div><span class="tb-res-sub">温度 38°C · 未充电</span></div>
+    </div></div>
+        <div class="tb-sec-head"><div class="tb-sec-title">运行中任务 <span>共 5 个 · 仅显示有界面的应用 · 每秒刷新</span></div><div class="tb-sec-hint">选中任务后在下方操作：打开 / 投到主屏 / 投到副屏 / 关闭</div></div>
+        <div class="tb-tasks">
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="0" data-name="哔哩哔哩HD">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ff8fc7,#fb5ca4);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"></rect><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"></path><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-card-cur">● 当前前台</span><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">哔哩哔哩HD</div>
+      <div class="tb-card-page">正在播放 · 视频详情页</div>
+      <div class="tb-card-usage"><span>内存<b>1.6 GB</b></span><span>CPU<b>12%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="1" data-name="Via">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#56b8ff,#2582ff);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"></circle><ellipse cx="25" cy="25" rx="9" ry="19" fill="none" stroke="currentColor" stroke-width="2.6"></ellipse><path d="M6 25h38M9 15h32M9 35h32" stroke="currentColor" stroke-width="2.6"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">Via</div>
+      <div class="tb-card-page">浏览器 · 网页标签</div>
+      <div class="tb-card-usage"><span>内存<b>420 MB</b></span><span>CPU<b>3%</b></span></div>
+    </div>
+    <div class="tb-card focusable focused" data-kind="task" data-zone="tbtask" data-idx="2" data-name="视界 MPV TV">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#3b4c6b,#1e2a44);color:#64d2ff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M21 16l13 9-13 9z" fill="currentColor"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">视界 MPV TV</div>
+      <div class="tb-card-page">正在播放 · 本地视频</div>
+      <div class="tb-card-usage"><span>内存<b>680 MB</b></span><span>CPU<b>8%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="3" data-name="图库">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ffb46b,#f67845);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="7" y="9" width="36" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="3.2"></rect><circle cx="18" cy="19" r="3.5" fill="currentColor"></circle><path d="M10 36l10-10 7 7 6-6 7 9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">图库</div>
+      <div class="tb-card-page">照片浏览</div>
+      <div class="tb-card-usage"><span>内存<b>260 MB</b></span><span>CPU<b>1%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="4" data-name="设置">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#8e9bb3,#5d6b85);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="7" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M25 6v5M25 39v5M6 25h5M39 25h5M11.5 11.5l3.5 3.5M35 35l3.5 3.5M38.5 11.5L35 15M15 35l-3.5 3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">设置</div>
+      <div class="tb-card-page">系统设置</div>
+      <div class="tb-card-usage"><span>内存<b>190 MB</b></span><span>CPU<b>0%</b></span></div>
+    </div></div>
+        <div class="tb-actions">
+          <div class="tb-actions-label">对 <b>「视界 MPV TV」</b> 操作</div>
+          <div class="tb-actions-row"><div class="tb-btn primary " data-kind="tbact" data-zone="tbact" data-idx="0" data-name="打开并置前"><span>打开并置前</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="1" data-name="投到主屏"><span>投到主屏</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="2" data-name="投到副屏"><span>投到副屏</span><span class="tb-cur-tag">当前</span></div><div class="tb-btn danger " data-kind="tbact" data-zone="tbact" data-idx="3" data-name="关闭应用"><span>关闭应用</span></div></div>
+        </div>
+      </div>
+      <div class="tb-hint-wrap"><div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择任务</span><span class="hint-item"><span class="keycap okcap">OK</span>打开并置前</span><span class="hint-item"><span class="keycap">↓</span>任务操作</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L4 10l5 5"></path><path d="M4 10h10a5 5 0 0 1 0 10h-3"></path></svg></span>关闭</span></div></div>
+      
+    </div></div></div></div>
+    <div class="gal-cap">深色遮罩压暗当前画面 → 居中大毛玻璃面板：顶部标题/资源刷新/清理全部 → 系统资源条（4 项）→ 运行中任务卡（5 张，可左右翻页）→ 任务操作条 → 底部遥控器情境提示条。</div>
+  </section>
+
+  <section class="gal-sec" id="s2">
+    <div class="gal-sec-head">
+      <h2><span class="num">2</span>主界面 · 深蓝深色</h2>
+      <p>同一布局的深色主题（午夜海军蓝），跟随桌面设置里的深浅色切换</p>
+    </div>
+    <div class="shot"><div class="shot-in"><div id="screen">
+    <div class="screen tb-screen dark" style="width:1920px;height:1080px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="twg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#2a6be6" stop-opacity="0.65"></stop>
+              <stop offset="100%" stop-color="#153d85" stop-opacity="0.45"></stop>
+            </linearGradient>
+            <linearGradient id="twg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#3d8bff" stop-opacity="0.55"></stop>
+              <stop offset="100%" stop-color="#132d61" stop-opacity="0.30"></stop>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#twg1)"></path>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#twg2)"></path>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="rgba(140,195,255,0.35)" stroke-width="2.5"></path>
+        </svg>
+      </div>
+      <div class="tb-backdrop"></div>
+      <div class="tb-panel">
+        <div class="tb-head">
+          <div class="tb-title-wrap">
+            <div class="tb-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"></rect><path d="M3 9h18"></path><path d="M6.5 6.5h.01M9 6.5h.01" stroke-linecap="round" stroke-width="2.6"></path></svg></div>
+            <div>
+              <div class="tb-title">任务栏</div>
+              <div class="tb-sub">长按房子键呼出 &nbsp;·&nbsp; 当前屏：外接屏 &nbsp;·&nbsp; 5 个运行中任务</div>
+            </div>
+          </div>
+          <div class="tb-head-right">
+            <span class="tb-chip">● 资源实时刷新</span>
+            <span class="tb-clean"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span>
+          </div>
+        </div>
+        <div class="tb-res">
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg></span>CPU 使用率</div>
+      <div class="tb-res-val">18<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:18%"></i></div><span class="tb-res-sub">8 核 · 1 秒采样</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2.5"></rect><path d="M7 17v3M12 17v3M17 17v3M7.5 11h2M11 11h2M14.5 11h2"></path></svg></span>内存占用</div>
+      <div class="tb-res-val">7.4<small>/ 12 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:62%"></i></div><span class="tb-res-sub">可用 4.6 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg></span>存储空间</div>
+      <div class="tb-res-val">132<small>/ 256 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:52%"></i></div><span class="tb-res-sub">可用 124 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="5" y="10" width="10" height="4" rx="1" fill="currentColor" stroke="none"></rect><path d="M21.5 10.5v3"></path></svg></span>电池电量</div>
+      <div class="tb-res-val">80<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:80%"></i></div><span class="tb-res-sub">温度 38°C · 未充电</span></div>
+    </div></div>
+        <div class="tb-sec-head"><div class="tb-sec-title">运行中任务 <span>共 5 个 · 仅显示有界面的应用 · 每秒刷新</span></div><div class="tb-sec-hint">选中任务后在下方操作：打开 / 投到主屏 / 投到副屏 / 关闭</div></div>
+        <div class="tb-tasks">
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="0" data-name="哔哩哔哩HD">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ff8fc7,#fb5ca4);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"></rect><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"></path><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-card-cur">● 当前前台</span><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">哔哩哔哩HD</div>
+      <div class="tb-card-page">正在播放 · 视频详情页</div>
+      <div class="tb-card-usage"><span>内存<b>1.6 GB</b></span><span>CPU<b>12%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="1" data-name="Via">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#56b8ff,#2582ff);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"></circle><ellipse cx="25" cy="25" rx="9" ry="19" fill="none" stroke="currentColor" stroke-width="2.6"></ellipse><path d="M6 25h38M9 15h32M9 35h32" stroke="currentColor" stroke-width="2.6"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">Via</div>
+      <div class="tb-card-page">浏览器 · 网页标签</div>
+      <div class="tb-card-usage"><span>内存<b>420 MB</b></span><span>CPU<b>3%</b></span></div>
+    </div>
+    <div class="tb-card focusable focused" data-kind="task" data-zone="tbtask" data-idx="2" data-name="视界 MPV TV">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#3b4c6b,#1e2a44);color:#64d2ff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M21 16l13 9-13 9z" fill="currentColor"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">视界 MPV TV</div>
+      <div class="tb-card-page">正在播放 · 本地视频</div>
+      <div class="tb-card-usage"><span>内存<b>680 MB</b></span><span>CPU<b>8%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="3" data-name="图库">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ffb46b,#f67845);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="7" y="9" width="36" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="3.2"></rect><circle cx="18" cy="19" r="3.5" fill="currentColor"></circle><path d="M10 36l10-10 7 7 6-6 7 9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">图库</div>
+      <div class="tb-card-page">照片浏览</div>
+      <div class="tb-card-usage"><span>内存<b>260 MB</b></span><span>CPU<b>1%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="4" data-name="设置">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#8e9bb3,#5d6b85);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="7" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M25 6v5M25 39v5M6 25h5M39 25h5M11.5 11.5l3.5 3.5M35 35l3.5 3.5M38.5 11.5L35 15M15 35l-3.5 3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">设置</div>
+      <div class="tb-card-page">系统设置</div>
+      <div class="tb-card-usage"><span>内存<b>190 MB</b></span><span>CPU<b>0%</b></span></div>
+    </div></div>
+        <div class="tb-actions">
+          <div class="tb-actions-label">对 <b>「视界 MPV TV」</b> 操作</div>
+          <div class="tb-actions-row"><div class="tb-btn primary " data-kind="tbact" data-zone="tbact" data-idx="0" data-name="打开并置前"><span>打开并置前</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="1" data-name="投到主屏"><span>投到主屏</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="2" data-name="投到副屏"><span>投到副屏</span><span class="tb-cur-tag">当前</span></div><div class="tb-btn danger " data-kind="tbact" data-zone="tbact" data-idx="3" data-name="关闭应用"><span>关闭应用</span></div></div>
+        </div>
+      </div>
+      <div class="tb-hint-wrap"><div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择任务</span><span class="hint-item"><span class="keycap okcap">OK</span>打开并置前</span><span class="hint-item"><span class="keycap">↓</span>任务操作</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L4 10l5 5"></path><path d="M4 10h10a5 5 0 0 1 0 10h-3"></path></svg></span>关闭</span></div></div>
+      
+    </div></div></div></div>
+  </section>
+
+  <section class="gal-sec" id="s3">
+    <div class="gal-sec-head">
+      <h2><span class="num">3</span>状态细节：任务操作聚焦 &amp; 清理全部确认</h2>
+      <p>焦点移入操作条 / 触发清理全部时，提示条同步换成对应键位</p>
+    </div>
+    <div style="margin-bottom: 30px;">
+      <div class="shot"><div class="shot-in"><div id="screen">
+    <div class="screen tb-screen light" style="width:1920px;height:1080px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="twg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#7db5ff" stop-opacity="0.55"></stop>
+              <stop offset="100%" stop-color="#c6e2ff" stop-opacity="0.18"></stop>
+            </linearGradient>
+            <linearGradient id="twg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#4a90ff" stop-opacity="0.38"></stop>
+              <stop offset="100%" stop-color="#a8d1ff" stop-opacity="0.20"></stop>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#twg1)"></path>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#twg2)"></path>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2.5"></path>
+        </svg>
+      </div>
+      <div class="tb-backdrop"></div>
+      <div class="tb-panel">
+        <div class="tb-head">
+          <div class="tb-title-wrap">
+            <div class="tb-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"></rect><path d="M3 9h18"></path><path d="M6.5 6.5h.01M9 6.5h.01" stroke-linecap="round" stroke-width="2.6"></path></svg></div>
+            <div>
+              <div class="tb-title">任务栏</div>
+              <div class="tb-sub">长按房子键呼出 &nbsp;·&nbsp; 当前屏：外接屏 &nbsp;·&nbsp; 5 个运行中任务</div>
+            </div>
+          </div>
+          <div class="tb-head-right">
+            <span class="tb-chip">● 资源实时刷新</span>
+            <span class="tb-clean"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span>
+          </div>
+        </div>
+        <div class="tb-res">
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg></span>CPU 使用率</div>
+      <div class="tb-res-val">18<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:18%"></i></div><span class="tb-res-sub">8 核 · 1 秒采样</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2.5"></rect><path d="M7 17v3M12 17v3M17 17v3M7.5 11h2M11 11h2M14.5 11h2"></path></svg></span>内存占用</div>
+      <div class="tb-res-val">7.4<small>/ 12 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:62%"></i></div><span class="tb-res-sub">可用 4.6 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg></span>存储空间</div>
+      <div class="tb-res-val">132<small>/ 256 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:52%"></i></div><span class="tb-res-sub">可用 124 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="5" y="10" width="10" height="4" rx="1" fill="currentColor" stroke="none"></rect><path d="M21.5 10.5v3"></path></svg></span>电池电量</div>
+      <div class="tb-res-val">80<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:80%"></i></div><span class="tb-res-sub">温度 38°C · 未充电</span></div>
+    </div></div>
+        <div class="tb-sec-head"><div class="tb-sec-title">运行中任务 <span>共 5 个 · 仅显示有界面的应用 · 每秒刷新</span></div><div class="tb-sec-hint">选中任务后在下方操作：打开 / 投到主屏 / 投到副屏 / 关闭</div></div>
+        <div class="tb-tasks">
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="0" data-name="哔哩哔哩HD">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ff8fc7,#fb5ca4);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"></rect><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"></path><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-card-cur">● 当前前台</span><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">哔哩哔哩HD</div>
+      <div class="tb-card-page">正在播放 · 视频详情页</div>
+      <div class="tb-card-usage"><span>内存<b>1.6 GB</b></span><span>CPU<b>12%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="1" data-name="Via">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#56b8ff,#2582ff);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"></circle><ellipse cx="25" cy="25" rx="9" ry="19" fill="none" stroke="currentColor" stroke-width="2.6"></ellipse><path d="M6 25h38M9 15h32M9 35h32" stroke="currentColor" stroke-width="2.6"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">Via</div>
+      <div class="tb-card-page">浏览器 · 网页标签</div>
+      <div class="tb-card-usage"><span>内存<b>420 MB</b></span><span>CPU<b>3%</b></span></div>
+    </div>
+    <div class="tb-card focusable selected" data-kind="task" data-zone="tbtask" data-idx="2" data-name="视界 MPV TV">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#3b4c6b,#1e2a44);color:#64d2ff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M21 16l13 9-13 9z" fill="currentColor"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">视界 MPV TV</div>
+      <div class="tb-card-page">正在播放 · 本地视频</div>
+      <div class="tb-card-usage"><span>内存<b>680 MB</b></span><span>CPU<b>8%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="3" data-name="图库">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ffb46b,#f67845);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="7" y="9" width="36" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="3.2"></rect><circle cx="18" cy="19" r="3.5" fill="currentColor"></circle><path d="M10 36l10-10 7 7 6-6 7 9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">图库</div>
+      <div class="tb-card-page">照片浏览</div>
+      <div class="tb-card-usage"><span>内存<b>260 MB</b></span><span>CPU<b>1%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="4" data-name="设置">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#8e9bb3,#5d6b85);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="7" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M25 6v5M25 39v5M6 25h5M39 25h5M11.5 11.5l3.5 3.5M35 35l3.5 3.5M38.5 11.5L35 15M15 35l-3.5 3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">设置</div>
+      <div class="tb-card-page">系统设置</div>
+      <div class="tb-card-usage"><span>内存<b>190 MB</b></span><span>CPU<b>0%</b></span></div>
+    </div></div>
+        <div class="tb-actions">
+          <div class="tb-actions-label">对 <b>「视界 MPV TV」</b> 操作</div>
+          <div class="tb-actions-row"><div class="tb-btn primary " data-kind="tbact" data-zone="tbact" data-idx="0" data-name="打开并置前"><span>打开并置前</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="1" data-name="投到主屏"><span>投到主屏</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="2" data-name="投到副屏"><span>投到副屏</span><span class="tb-cur-tag">当前</span></div><div class="tb-btn danger focused" data-kind="tbact" data-zone="tbact" data-idx="3" data-name="关闭应用"><span>关闭应用</span></div></div>
+        </div>
+      </div>
+      <div class="tb-hint-wrap"><div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择操作</span><span class="hint-item"><span class="keycap okcap">OK</span>确认</span><span class="hint-item"><span class="keycap">↑</span>返回任务</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L4 10l5 5"></path><path d="M4 10h10a5 5 0 0 1 0 10h-3"></path></svg></span>关闭任务栏</span></div></div>
+      
+    </div></div></div></div>
+      <div class="gal-cap"><b>按 ↓ 进入任务操作条：</b>焦点落在「关闭应用」，选中任务卡保留蓝色细描边；提示条变为 <b>方向键 选择操作 · OK 确认 · ↑ 返回任务 · 返回 关闭任务栏</b>。</div>
+    </div>
+    <div>
+      <div class="shot"><div class="shot-in"><div id="screen">
+    <div class="screen tb-screen light" style="width:1920px;height:1080px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="twg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#7db5ff" stop-opacity="0.55"></stop>
+              <stop offset="100%" stop-color="#c6e2ff" stop-opacity="0.18"></stop>
+            </linearGradient>
+            <linearGradient id="twg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#4a90ff" stop-opacity="0.38"></stop>
+              <stop offset="100%" stop-color="#a8d1ff" stop-opacity="0.20"></stop>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#twg1)"></path>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#twg2)"></path>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2.5"></path>
+        </svg>
+      </div>
+      <div class="tb-backdrop"></div>
+      <div class="tb-panel">
+        <div class="tb-head">
+          <div class="tb-title-wrap">
+            <div class="tb-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"></rect><path d="M3 9h18"></path><path d="M6.5 6.5h.01M9 6.5h.01" stroke-linecap="round" stroke-width="2.6"></path></svg></div>
+            <div>
+              <div class="tb-title">任务栏</div>
+              <div class="tb-sub">长按房子键呼出 &nbsp;·&nbsp; 当前屏：外接屏 &nbsp;·&nbsp; 5 个运行中任务</div>
+            </div>
+          </div>
+          <div class="tb-head-right">
+            <span class="tb-chip">● 资源实时刷新</span>
+            <span class="tb-clean"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"></path></svg></span>清理全部</span>
+          </div>
+        </div>
+        <div class="tb-res">
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"></rect><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"></path></svg></span>CPU 使用率</div>
+      <div class="tb-res-val">18<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:18%"></i></div><span class="tb-res-sub">8 核 · 1 秒采样</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2.5"></rect><path d="M7 17v3M12 17v3M17 17v3M7.5 11h2M11 11h2M14.5 11h2"></path></svg></span>内存占用</div>
+      <div class="tb-res-val">7.4<small>/ 12 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:62%"></i></div><span class="tb-res-sub">可用 4.6 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg></span>存储空间</div>
+      <div class="tb-res-val">132<small>/ 256 GB</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:52%"></i></div><span class="tb-res-sub">可用 124 GB</span></div>
+    </div>
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"></rect><rect x="5" y="10" width="10" height="4" rx="1" fill="currentColor" stroke="none"></rect><path d="M21.5 10.5v3"></path></svg></span>电池电量</div>
+      <div class="tb-res-val">80<small>%</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:80%"></i></div><span class="tb-res-sub">温度 38°C · 未充电</span></div>
+    </div></div>
+        <div class="tb-sec-head"><div class="tb-sec-title">运行中任务 <span>共 5 个 · 仅显示有界面的应用 · 每秒刷新</span></div><div class="tb-sec-hint">选中任务后在下方操作：打开 / 投到主屏 / 投到副屏 / 关闭</div></div>
+        <div class="tb-tasks">
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="0" data-name="哔哩哔哩HD">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ff8fc7,#fb5ca4);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="8" y="14" width="34" height="26" rx="8" fill="none" stroke="currentColor" stroke-width="3.4"></rect><path d="M16 13l5-6M34 13l-5-6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"></path><rect x="16" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><rect x="30.4" y="23" width="3.6" height="7" rx="1.8" fill="currentColor"></rect><path d="M21 34h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-card-cur">● 当前前台</span><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">哔哩哔哩HD</div>
+      <div class="tb-card-page">正在播放 · 视频详情页</div>
+      <div class="tb-card-usage"><span>内存<b>1.6 GB</b></span><span>CPU<b>12%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="1" data-name="Via">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#56b8ff,#2582ff);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="19" fill="none" stroke="currentColor" stroke-width="3"></circle><ellipse cx="25" cy="25" rx="9" ry="19" fill="none" stroke="currentColor" stroke-width="2.6"></ellipse><path d="M6 25h38M9 15h32M9 35h32" stroke="currentColor" stroke-width="2.6"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">Via</div>
+      <div class="tb-card-page">浏览器 · 网页标签</div>
+      <div class="tb-card-usage"><span>内存<b>420 MB</b></span><span>CPU<b>3%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="2" data-name="视界 MPV TV">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#3b4c6b,#1e2a44);color:#64d2ff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="20" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M21 16l13 9-13 9z" fill="currentColor"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip ">外接屏</span></div></div>
+      <div class="tb-card-name">视界 MPV TV</div>
+      <div class="tb-card-page">正在播放 · 本地视频</div>
+      <div class="tb-card-usage"><span>内存<b>680 MB</b></span><span>CPU<b>8%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="3" data-name="图库">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#ffb46b,#f67845);color:#fff"><svg viewBox="0 0 50 50" fill="none"><rect x="7" y="9" width="36" height="32" rx="7" fill="none" stroke="currentColor" stroke-width="3.2"></rect><circle cx="18" cy="19" r="3.5" fill="currentColor"></circle><path d="M10 36l10-10 7 7 6-6 7 9" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">图库</div>
+      <div class="tb-card-page">照片浏览</div>
+      <div class="tb-card-usage"><span>内存<b>260 MB</b></span><span>CPU<b>1%</b></span></div>
+    </div>
+    <div class="tb-card focusable " data-kind="task" data-zone="tbtask" data-idx="4" data-name="设置">
+      <div class="tb-card-top"><div class="icon-squircle" style="background:linear-gradient(145deg,#8e9bb3,#5d6b85);color:#fff"><svg viewBox="0 0 50 50" fill="none"><circle cx="25" cy="25" r="7" fill="none" stroke="currentColor" stroke-width="3.2"></circle><path d="M25 6v5M25 39v5M6 25h5M39 25h5M11.5 11.5l3.5 3.5M35 35l3.5 3.5M38.5 11.5L35 15M15 35l-3.5 3.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"></path></svg></div><div class="tb-card-tags"><span class="tb-screen-chip tab">平板</span></div></div>
+      <div class="tb-card-name">设置</div>
+      <div class="tb-card-page">系统设置</div>
+      <div class="tb-card-usage"><span>内存<b>190 MB</b></span><span>CPU<b>0%</b></span></div>
+    </div></div>
+        <div class="tb-actions">
+          <div class="tb-actions-label">对 <b>「视界 MPV TV」</b> 操作</div>
+          <div class="tb-actions-row"><div class="tb-btn primary " data-kind="tbact" data-zone="tbact" data-idx="0" data-name="打开并置前"><span>打开并置前</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="1" data-name="投到主屏"><span>投到主屏</span></div><div class="tb-btn  " data-kind="tbact" data-zone="tbact" data-idx="2" data-name="投到副屏"><span>投到副屏</span><span class="tb-cur-tag">当前</span></div><div class="tb-btn danger " data-kind="tbact" data-zone="tbact" data-idx="3" data-name="关闭应用"><span>关闭应用</span></div></div>
+        </div>
+      </div>
+      <div class="tb-hint-wrap"><div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择</span><span class="hint-item"><span class="keycap okcap">OK</span>确认</span><span class="hint-item"><span class="keycap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5L4 10l5 5"></path><path d="M4 10h10a5 5 0 0 1 0 10h-3"></path></svg></span>取消</span></div></div>
+      
+    <div class="tb-modal-mask">
+      <div class="tb-modal">
+        <div class="tb-modal-ico"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l9.6 16.5H2.4z"></path><path d="M12 9.5V14"></path><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"></circle></svg></div>
+        <div class="tb-modal-title">清理全部后台任务？</div>
+        <div class="tb-modal-desc">将关闭 5 个运行中任务，正在播放的任务也会被关闭；<br>桌面本身不受影响。</div>
+        <div class="tb-modal-btns">
+          <div class="tb-btn focusable focused" data-kind="tbmodal" data-zone="tbmodal" data-idx="0" data-name="取消">取消</div>
+          <div class="tb-btn danger-solid focusable " data-kind="tbmodal" data-zone="tbmodal" data-idx="1" data-name="全部关闭">全部关闭</div>
+        </div>
+      </div>
+    </div>
+    </div></div></div></div>
+      <div class="gal-cap"><b>按 ≡ 清理全部：</b>弹出二次确认，默认焦点在「取消」；提示条变为 <b>方向键 选择 · OK 确认 · 返回 取消</b>。</div>
+    </div>
+  </section>
+
+  <section class="gal-sec" id="s4">
+    <div class="gal-sec-head"><h2><span class="num">4</span>界面构成说明</h2><p>从外到内、从上到下</p></div>
+    <div class="gal-grid3">
+      <div class="gal-card">
+        <h3><span class="dot"></span>顶部 &amp; 系统资源条</h3>
+        <ul>
+          <li><b>标题行：</b>任务栏图标 + 「任务栏」+ 副标题（长按房子键呼出 · 当前屏 · N 个运行中任务）；右侧 <b>● 资源实时刷新</b> 胶囊 + <span class="gal-badge">≡ 清理全部</span>。</li>
+          <li><b>CPU 使用率：</b>大数字 % + 进度条 + 「8 核 · 1 秒采样」。</li>
+          <li><b>内存占用：</b>已用 / 总量 GB + 进度条 + 可用容量。</li>
+          <li><b>存储空间：</b>已用 / 总量 GB + 进度条 + 可用容量。</li>
+          <li><b>电池电量：</b>% + 进度条 + 温度 / 充电状态。</li>
+        </ul>
+      </div>
+      <div class="gal-card">
+        <h3><span class="dot"></span>运行中任务卡</h3>
+        <ul>
+          <li>横向 5 张卡片，超出可左右翻页（交互同主屏常用区）。</li>
+          <li>卡片内容：应用图标、<b>● 当前前台</b>标记、所在屏徽标（<span class="gal-badge">外接屏</span> / <span class="gal-badge green">平板</span>）、应用名、当前页面/任务标题。</li>
+          <li>底部统计：<b>内存 680 MB</b> / <b>CPU 8%</b>（单任务占用，简易）。</li>
+          <li><b>焦点态：</b>蓝色 3px 外框 + 上浮；焦点移到操作条时，选中卡保留蓝色细描边。</li>
+        </ul>
+      </div>
+      <div class="gal-card">
+        <h3><span class="dot"></span>任务操作条</h3>
+        <ul>
+          <li><span class="gal-badge">打开并置前</span>：切到该任务并关闭任务栏（主按钮）。</li>
+          <li><span class="gal-badge">投到主屏</span>：把任务重新放到平板内屏；若任务当前已在主屏，带「当前」小胶囊。</li>
+          <li><span class="gal-badge">投到副屏</span>：把任务重新放到外接屏；若当前已在副屏，带「当前」小胶囊。</li>
+          <li><span class="gal-badge red">关闭应用</span>：结束该任务（危险色红描边）。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="gal-sec" id="s5">
+    <div class="gal-sec-head"><h2><span class="num">5</span>遥控器键位映射（第一版）</h2><p>手柄第二期复用同一 UI 与状态机，仅提示徽章换手柄样式</p></div>
+    <div class="gal-card" style="padding: 8px 18px;">
+      <table class="gal-tbl">
+        <tr><th>长按房子键（≥520ms）</th><td>在当前焦点屏（<b>FocusedDisplayId</b>）呼出任务栏；再次长按房子键或按返回关闭。</td></tr>
+        <tr><th>短按房子键（&lt;520ms 松手）</th><td>保持原行为：回到当前屏桌面首页。</td></tr>
+        <tr><th>方向键 ← / →</th><td>在任务卡之间移动焦点；焦点在操作条时在 4 个按钮之间移动。</td></tr>
+        <tr><th>方向键 ↓ / ↑</th><td>在任务卡 ↔ 操作条之间移动焦点。</td></tr>
+        <tr><th>OK</th><td>任务卡上：<b>打开并置前</b>（切到该任务并关闭任务栏）；按钮上：执行操作；弹窗：确认。</td></tr>
+        <tr><th>≡（MENU 短按）</th><td>触发「清理全部」二次确认（默认焦点「取消」）；<b>长按 ≡ 仍是切换操控屏</b>。</td></tr>
+        <tr><th>返回</th><td>操作条 → 回任务卡；任务卡 → 关闭任务栏；弹窗 → 取消。</td></tr>
+        <tr><th>情境提示条</th><td>任务卡态：<b>方向键 选择任务 ｜ OK 打开并置前 ｜ ↓ 任务操作 ｜ ≡ 清理全部 ｜ 返回 关闭</b><br>操作条态：<b>方向键 选择操作 ｜ OK 确认 ｜ ↑ 返回任务 ｜ 返回 关闭任务栏</b><br>弹窗态：<b>方向键 选择 ｜ OK 确认 ｜ 返回 取消</b></td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section class="gal-sec" id="s6">
+    <div class="gal-sec-head"><h2><span class="num">6</span>技术路线初步分析与待确认点</h2><p>详见 docs/ui-taskbar-v0.1.md</p></div>
+    <div class="gal-grid2">
+      <div class="gal-card">
+        <h3><span class="dot"></span>技术路线（初步可行）</h3>
+        <ul>
+          <li><b>触发：</b><code>HomeKeyDaemon</code> 已独占 grab 房子键并本地消费 <code>KEY_HOME=102</code>，加按住计时即可区分短按（回主页）与 ≥520ms 长按（呼出任务栏）。</li>
+          <li><b>浮层：</b>当前屏可能是 B 站 / MPV 全屏 → App 内新增透明主题 <code>TaskbarActivity</code>（独立 taskAffinity、excludeFromRecents），守护/广播 <code>am start --display &lt;focusedDisplayId&gt; --windowingMode 1</code> 拉起，关闭 finish 即回原 App；桌面态可直接走 DeskView 内部状态。</li>
+          <li><b>运行中任务：</b>走 root 侧 <code>ActivityTaskManager</code>（反射 <code>getAllRootTaskInfosOnDisplay</code> / <code>getTasks</code>，<code>ExtAppLauncher</code> 已用过同类接口）或解析 <code>am stack list</code>；取 taskId / 包名 / Activity / 所在屏 / 是否前台，过滤桌面自身，约 1 秒刷新。</li>
+          <li><b>关闭 / 投放：</b>关闭用 root <code>removeTask(taskId)</code>（兜底 force-stop）；投放用目标屏 <code>am start --display &lt;target&gt; --windowingMode 1</code>，外屏复用 <code>ExtAppLauncher</code> 的 Win+↑ freeform→fullscreen 自愈，再移除源屏旧任务。</li>
+          <li><b>资源采样：</b><code>/proc/meminfo</code>、<code>/proc/stat</code> 差值、<code>StatFs("/data")</code>、<code>BatteryManager</code>；单任务内存/CPU 读 <code>/proc/&lt;pid&gt;</code>；面板可见时 ~1s 采样、隐藏即停。</li>
+        </ul>
+      </div>
+      <div class="gal-card">
+        <h3><span class="dot"></span>请拍板的点（回编号即可，如 1A 2A 3A…）</h3>
+        <ol>
+          <li><b>任务范围：</b>A 只列有界面的用户应用任务（草稿） / B 连后台无界面进程也列。</li>
+          <li><b>投到主屏/副屏：</b>A 目标屏重新打开并关掉源屏旧任务（草稿） / B 保留源屏双开。</li>
+          <li><b>清理全部：</b>A 除桌面外全部关闭，含正在播放任务（草稿，确认弹窗已写明） / B 跳过当前前台或正在播放。</li>
+          <li><b>资源项：</b>A CPU / 内存 / 存储 / 电量+温度四项（草稿） / B 再加网速、刷新率等。</li>
+          <li><b>平板主屏是否也要同样任务栏：</b>A 两屏都支持（平板按 1520×952 重排 4 卡） / B 第一版只做外屏。</li>
+          <li><b>长按房子键阈值：</b>520ms（与菜单键长按一致）是否合适？</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <div class="gal-foot">y700-desk · 任务栏 UI 设计稿 v0.1 · 交互原型另见 ui/preview.html 的「任务栏（长按房子键）」模式</div>
+</div>
+<script>
+  (function () {
+    function fit() {
+      document.querySelectorAll('.shot').forEach(function (s) {
+        var inner = s.querySelector('.shot-in');
+        if (!inner) return;
+        inner.style.transform = 'scale(' + (s.clientWidth / 1920) + ')';
+      });
+    }
+    window.addEventListener('resize', fit);
+    fit();
+  })();
+</script>
+</body>
+</html>
