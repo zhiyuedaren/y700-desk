@@ -27,6 +27,14 @@ public class HomeKeyReceiver extends BroadcastReceiver {
                     TaskbarActivity.dismissIfOpen();
                 }
             });
+        } else if ("com.y700.desk.action.MON_FULL_EXIT_SMALL".equals(action)) {
+            // 全屏监视下实体长按 ≡：交还控制权给主屏（control_ext=false）、退出全屏并保留全局悬浮小窗
+            runOnMain(new Runnable() {
+                @Override public void run() {
+                    MonitorActivity.exitFullToSmallAndHandControl(context);
+                    TaskbarActivity.dismissIfOpen();
+                }
+            });
         }
     }
 

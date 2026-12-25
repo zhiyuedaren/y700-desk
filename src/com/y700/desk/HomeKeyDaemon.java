@@ -316,24 +316,45 @@ public class HomeKeyDaemon {
 
         // 2) 菜单键：短按透传给操控屏前台 App，长按切控制权
         if (rawCode == KEY_COMPOSE_LINUX) {
-            // 全屏外屏监视器激活期间：短按/长按 ≈ 都改为呼出平板本地工具栏（发 MENU 到 display 0），
-            // 且暂停「长按 ≈ 切 control_ext」行为，防止误翻转全局操控权；退出监视器自动恢复。
+            // 全屏外屏监视器激活期间（相当于主屏不存在）：
+            //   短按松手 <520ms：MENU 发给被监视外屏前台 App；
+            //   长按 >=520ms：守护本地截获（全程不透传给外屏 App），发 MON_FULL_EXIT_SMALL 广播 → 退出全屏、交还主屏控制权并留悬浮小窗；
+            //   暂停原「长按 ≡ 切 control_ext」行为，退出监视器自动恢复。
             if (isMonitorFull()) {
                 if (value == 1) {
                     menuPressed = true;
                     menuLongFired = false;
                     menuDownMs = SystemClock.uptimeMillis();
                     if (menuFuture != null) { menuFuture.cancel(false); menuFuture = null; }
+                    menuFuture = scheduler.schedule(new Runnable() {
+                        @Override public void run() {
+                            synchronized (HomeKeyDaemon.class) {
+                                if (!menuPressed || menuLongFired || !isMonitorFull()) return;
+                                menuLongFired = true;
+                                remoteActive = true;
+                            }
+                            long nowMs = SystemClock.uptimeMillis();
+                            if (nowMs - lastHandoffMs >= 800L) {
+                                lastHandoffMs = nowMs;
+                                System.out.println("monitor full: menu long-press -> exit to small + handoff tablet");
+                                execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.MON_FULL_EXIT_SMALL >/dev/null 2>&1");
+                            }
+                            tickBadges();
+                        }
+                    }, MENU_LONG_MS, TimeUnit.MILLISECONDS);
                 } else if (value == 0) {
-                    boolean was = menuPressed;
+                    boolean wasLong = menuLongFired;
+                    boolean wasPressed = menuPressed;
                     menuPressed = false;
                     menuLongFired = false;
                     if (menuFuture != null) { menuFuture.cancel(false); menuFuture = null; }
-                    if (was) {
+                    if (wasPressed && !wasLong && isMonitorFull()) {
+                        int extTarget = resolveKeyTargetDisplayId();
                         long now = SystemClock.uptimeMillis();
-                        injectKeyTo(0, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0);
-                        injectKeyTo(0, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0);
+                        injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0);
+                        injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0);
                         remoteActive = true;
+                        tickBadges();
                     }
                 }
                 return;
@@ -474,7 +495,7 @@ public class HomeKeyDaemon {
 
     /** 长按房子键：在「当前操控权所在屏」（control_ext=true → 外接屏，否则平板 0）拉起任务栏浮层。 */
     private static void openTaskbarOnControlDisplay() {
-        int target = isMonitorFull() ? 0 : resolveControlTargetDisplayId();
+        int target = isMonitorFull() ? resolveKeyTargetDisplayId() : resolveControlTargetDisplayId();
         System.out.println("house long-press -> open taskbar on display " + target);
         execAsync("/system/bin/am start --display " + target + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.TaskbarActivity >/dev/null 2>&1");
     }
@@ -531,11 +552,6 @@ public class HomeKeyDaemon {
         return s != null && s.contains("<boolean name=\"monitor_full\" value=\"true\"");
     }
 
-    private static boolean isMonitorBar() {
-        String s = readPrefsXmlString();
-        return s != null && s.contains("<boolean name=\"monitor_toolbar\" value=\"true\"");
-    }
-
     private static int monitorExtId() {
         String s = readPrefsXmlString();
         if (s == null) return -1;
@@ -546,9 +562,8 @@ public class HomeKeyDaemon {
 
     private static int resolveKeyTargetDisplayId() {
         if (isMonitorFull()) {
-            if (isMonitorBar()) return 0; // 本机工具栏展开：方向/OK/返回发给平板 MonitorActivity
             int me = monitorExtId();
-            if (me > 0) return me;        // 工具栏收起：操控权给被监视的外屏
+            if (me > 0) return me; // 全屏监视（无本地工具栏）：方向/OK/返回全部发往被监视外屏
         }
         return resolveControlTargetDisplayId();
     }
@@ -588,12 +603,10 @@ public class HomeKeyDaemon {
         int targetDisp = (remoteActive && readControlExtPref() && extId > 0) ? extId : 0;
         boolean showBadge = remoteActive; // 触屏态一律不显示；遥控态显示在 targetDisp 屏
         if (isMonitorFull()) {
-            if (isMonitorBar()) {
-                showBadge = false; // 本机工具栏已自带焦点框，不叠操控角标
-            } else if (remoteActive) {
+            if (remoteActive) {
                 int me = monitorExtId();
                 targetDisp = me > 0 ? me : (extId > 0 ? extId : 0);
-                showBadge = true; // 工具栏收起且遥控态：角标跟随被控外屏
+                showBadge = true; // 全屏遥控态：所有输入给外屏，角标跟随被控外屏
             }
         }
 

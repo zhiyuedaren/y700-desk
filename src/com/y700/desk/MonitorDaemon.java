@@ -72,12 +72,13 @@ public final class MonitorDaemon {
             @Override
             protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
                 try {
-                    if (code < 10 || code > 22) return super.onTransact(code, data, reply, flags);
+                    if (code < 10 || code > 23) return super.onTransact(code, data, reply, flags);
                     data.enforceInterface(IFACE);
                     switch (code) {
                         case 10: return handleCapture(data, reply);
                         case 20: return handleTouch(data, reply);
                         case 21: return handleKey(data, reply);
+                        case 23: return handleKeyAction(data, reply);
                         case 22:
                             reply.writeNoException();
                             reply.writeInt(1);
@@ -258,6 +259,26 @@ public final class MonitorDaemon {
             ok = r1 && r2;
         } catch (Throwable t) {
             System.out.println("inject key err " + t);
+        }
+        reply.writeNoException();
+        reply.writeInt(ok ? 1 : 0);
+        return true;
+    }
+
+    private static boolean handleKeyAction(Parcel data, Parcel reply) {
+        int targetDisp = data.readInt();
+        int keyCode = data.readInt();
+        int action = data.readInt();
+        long downTime = data.readLong();
+        int repeat = data.readInt();
+        boolean ok = false;
+        try {
+            long now = SystemClock.uptimeMillis();
+            KeyEvent ev = new KeyEvent(downTime > 0 ? downTime : now, now, action, keyCode, repeat, 0, -1, 0, 0, InputDevice.SOURCE_KEYBOARD);
+            if (keySetDisplay != null) keySetDisplay.invoke(ev, targetDisp);
+            ok = (Boolean) injectMethod.invoke(inputManager, ev, 0);
+        } catch (Throwable t) {
+            System.out.println("inject key action err " + t);
         }
         reply.writeNoException();
         reply.writeInt(ok ? 1 : 0);

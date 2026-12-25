@@ -25,7 +25,6 @@ public class MainActivity extends Activity {
 
     DeskView view;
     private android.widget.FrameLayout rootLayout;
-    private SmallMonitorView smallMon;
     private ModeController mc;
     private InputTracker tracker;
     private AppRepo repo;
@@ -205,7 +204,7 @@ public class MainActivity extends Activity {
         resumedForFs = true;
         scheduleExtFsCheck();
         if (displayId == Display.DEFAULT_DISPLAY) {
-            if (smallMon != null) smallMon.setHostPaused(false);
+            if (view != null) view.invalidate();
             if (MonitorActivity.consumeWantSmall()) {
                 h.postDelayed(new Runnable() { @Override public void run() { openSmallMonitor(); } }, 180);
             }
@@ -221,7 +220,6 @@ public class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
-        if (smallMon != null) smallMon.setHostPaused(true);
         super.onPause();
         resumedForFs = false;
         h.removeCallbacks(extFsCheckRunnable);
@@ -229,7 +227,6 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (smallMon != null) closeSmallMonitor();
         h.removeCallbacks(clockTick);
         h.removeCallbacks(longRunnable);
         DeskBus.unregister(displayId, this);
@@ -272,10 +269,10 @@ public class MainActivity extends Activity {
         try { tracker.noteMotion(ev); } catch (Throwable ignored) { }
     }
 
-    boolean isSmallMonitorOpen() { return smallMon != null && !smallMon.isClosed(); }
+    boolean isSmallMonitorOpen() { return SmallMonitorView.isAnyOpen(); }
 
     void toggleSmallMonitor() {
-        if (isSmallMonitorOpen()) closeSmallMonitor();
+        if (SmallMonitorView.isAnyOpen()) closeSmallMonitor();
         else openSmallMonitor();
     }
 
@@ -284,54 +281,17 @@ public class MainActivity extends Activity {
             view.toast("小窗回显请在平板主屏使用");
             return;
         }
-        final int extId = mc.extDisplayId();
+        int extId = mc.extDisplayId();
         if (extId < 0) {
             view.toast("请先连接外接显示器");
             return;
         }
-        if (isSmallMonitorOpen()) return;
-        closeSmallMonitor();
-
-        int rw = rootLayout != null ? rootLayout.getWidth() : 0;
-        int rh = rootLayout != null ? rootLayout.getHeight() : 0;
-        if (rw <= 0 || rh <= 0) {
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            rw = dm.widthPixels;
-            rh = dm.heightPixels;
-        }
-        boolean portrait = rh > rw;
-        float designW = portrait ? 1080f : 1520f;
-        float sc = rw / designW;
-        float wDesign = portrait ? 760f : 556f;
-        float hDesign = 46f + (wDesign - 16f) * 9f / 16f + 40f;
-        int wPx = Math.round(wDesign * sc);
-        int hPx = Math.round(hDesign * sc);
-
-        int[] cap = calcSmallCapSize(extId);
-        SmallMonitorView v = new SmallMonitorView(this, extId, cap[0], cap[1], portrait);
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(wPx, hPx);
-        float defCx = portrait ? 0.5f : 0.7842f;
-        float defCy = portrait ? 0.36f : 0.455f;
-        float cxFrac = Store.sp(this).getFloat("sm_cx_frac", -1f);
-        float cyFrac = Store.sp(this).getFloat("sm_cy_frac", -1f);
-        if (cxFrac < 0f || cyFrac < 0f || cxFrac > 1.2f || cyFrac > 1.2f) { cxFrac = defCx; cyFrac = defCy; }
-        int minL = Math.round(16 * sc), maxL = Math.max(minL, rw - wPx - Math.round(16 * sc));
-        int minT = Math.round(64 * sc), maxT = Math.max(minT, rh - hPx - Math.round(150 * sc));
-        lp.leftMargin = Math.max(minL, Math.min(maxL, Math.round(rw * cxFrac - wPx / 2f)));
-        lp.topMargin = Math.max(minT, Math.min(maxT, Math.round(rh * cyFrac - hPx / 2f)));
-        smallMon = v;
-        rootLayout.addView(v, lp);
-        v.applyPauseState();
-        view.invalidate();
+        SmallMonitorView.openOverlay(this, extId);
+        h.postDelayed(new Runnable() { @Override public void run() { if (view != null) view.invalidate(); } }, 600);
     }
 
     void closeSmallMonitor() {
-        SmallMonitorView v = smallMon;
-        smallMon = null;
-        if (v != null) {
-            v.releaseMonitor();
-            if (rootLayout != null) rootLayout.removeView(v);
-        }
+        SmallMonitorView.closeActive();
         if (view != null) view.invalidate();
     }
 

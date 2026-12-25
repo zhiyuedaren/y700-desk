@@ -117,7 +117,7 @@
 - 小窗 `smallMonitorContainer` 内放标题栏 View + `SurfaceView` + 底部说明栏（普通 View 叠加在 `setZOrderMediaOverlay(true)` 的 `SurfaceView` 上方是 Android 标准可行做法）。
 - 小窗与全屏切换：**同一时刻只存在一路抓帧会话**（避免两路 60fps 拉帧/绘制翻倍开销与 GPU 抢占）。小窗 → 全屏：停并 `release` 小窗会话 → 隐藏小窗容器 → 启动 `MonitorActivity`（其内部新建 `ExtPreviewSession` 绑自己的全屏 `SurfaceView`）；全屏「缩为小窗」：`finish` 全屏页并在 `MainActivity` 重新挂起小窗会话。每次切换耗时在百毫秒级（`SurfaceView` 创建即出帧）。
 
-## 7. 用户拍板结论与首版真机验证（2026-12-25 已实现）
+## 7. 首版用户拍板结论与首版真机验证（历史记录，最新交互以 §8 为准）
 
 ### 7.1 用户拍板 4 点（已落实到代码）
 1. **小窗只看、不控外屏**：小窗不注入触摸；可拖动标题栏换位并记忆位置（`sm_cx_frac`/`sm_cy_frac`），双击视频区或点标题栏「全屏」进入全屏预览；右上「×」直接关闭小窗释放拉流会话。
@@ -140,3 +140,45 @@
   - 小窗预览稳定 **30~31 fps（1280×720，抓帧约 3.9ms）**，画面贴合卡片无黑边；全屏 `MonitorActivity` **2560×1440 @ 60.3 fps（抓帧 4.5ms / 绘制 5.8ms）**，画面与外屏物理屏逐像素一致。
   - 从平板全屏画面点外屏「图库」，外屏焦点 App 真实切到 `com.zui.gallery`；工具栏「外屏返回」让外屏图库退回桌面而平板 `MonitorActivity` 保持前台。
   - 实体小米遥控器节点 `sendevent` 端到端验证：短按/长按 `≡` 呼出本机工具栏且 `control_ext` 不变；工具栏内方向右键移动焦点框到「外屏返回」；返回键只收起工具栏；短按房子键关闭 `MonitorActivity` 并回 display 0 平板桌面。全屏点「缩为小窗」自动回主屏并恢复 31fps 悬浮小窗；小窗「×」关闭后主屏与小窗会话干净释放。
+
+---
+
+## 8. v0.2 迭代（2026-12-25 用户第二轮 4 点反馈，已实现并真机验证通过）
+
+### 8.1 用户反馈与最终落地口径
+1. **预览小窗：支持无极调整大小，且悬浮于所有 App 之上**
+   - **全局悬浮实现（`TYPE_ACCESSIBILITY_OVERLAY`）**：`SYSTEM_ALERT_WINDOW` 被 ZUI 强制重置为 `default`（实测 root 写 `appops set ... allow` 后 3s 被改回 `default`），独立 `app_process` 加 WindowSession 也会报 `Unknown pid`。因此改用本项目已声明的 `DeskA11yService`：开启无障碍服务后由服务上下文获取 `WindowManager`，以 `type=TYPE_ACCESSIBILITY_OVERLAY` 添加根 View `SmallMonitorView`（实测 `appop=CREATE_ACCESSIBILITY_OVERLAY`、`mBaseLayer=311000`，高于普通 App 主窗口与 StatusBar）。
+   - 窗口 flags 为 `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL | FLAG_LAYOUT_IN_SCREEN | FLAG_HARDWARE_ACCELERATED`：不抢键盘/遥控焦点、不触发 ZUI 焦点变暗遮罩，窗口外触摸穿透给下层 App（实测压在 Via 浏览器上方时 Via 正常显示与交互，小窗持续 `30 fps` 拉流不因主屏 `MainActivity.onPause` 暂停）。
+   - 开启路径：用户开启无障碍服务一次即可；代码内 `DeskA11yService.ensureOverlayService` 在检测到未连接时自动用 root 写 `enabled_accessibility_services`（保留已有服务用 `:` 拼接）与 `accessibility_enabled=1` 并最多等待 5s。
+   - **无极连续缩放**：右下角绘制三道斜线缩放把手与 58×58 热区，按住拖动时按源宽高比 `srcH/srcW` 连续计算新宽 `nw` 与新高度 `h = 46s + (w-16s)*srcH/srcW + 40s`，直接 `wm.updateViewLayout` 实时改变窗口尺寸（最小宽 `270*chromeBaseS`≈540px，最大不超过屏幕 88% 及屏幕右下边界；所有按钮和字号随 `chromeScale(w)` 平滑缩放，窄窗自动省略非必要标题后缀防重叠）。拖拽位移全部使用 `getRawX()/getRawY()` 消除窗口自移反馈抖动。
+   - **松手后抓帧分辨率对齐**：拖动过程不改抓帧尺寸保证零卡顿，松手（或 `ACTION_CANCEL`）后延迟 120ms 按当前视频区物理像素宽重算抓帧宽 `clamp(videoW, 1280, srcW)`（源宽小于 1280 时用源宽），高度按比例偶数对齐，调一次 `session.setSource` 更新拉流，底部标签同步显示如 `1880×1058`。位置与宽度记忆在 `sm_cx_frac`、`sm_cy_frac`、`sm_w_px`。
+   - 头部空白处拖动移位并 clamp 在屏幕内；双击视频区或点「全屏」进全屏；「暂停」「关闭」按钮保留原语义（小窗仍只看、不注入外屏触摸）。
+
+2. **极简全屏：全屏即只有一面扩展屏，主屏当前不存在**
+   - `MonitorActivity` 移除底部 4 钮本机工具栏、「本机按钮 / 缩为小窗」胶囊、左上状态胶囊与底部提示条，**全屏只画右上角一个蓝色「退出全屏」胶囊**（连 `FLAG_SECURE` 安全占位遮罩也画在其下方，确保任何画面下都能点退出）。
+   - **触屏**：除「退出全屏」按钮外的所有触点（含多指）全部映射注入外屏 `extId`（16:9 上下黑边内触点也 clamp 到画面边缘转发，无触控死角）；`onBackPressed` 也向 `extId` 注入 BACK，不按返回键退出本机全屏。
+   - **实体小米遥控器（`HomeKeyDaemon` grab 独占路由，`monitor_full=true` 期间）**：
+     - 方向（103/108/105/106）、OK（28）、返回（158）全部由 `resolveKeyTargetDisplayId()` 直接发往 `monitorExtId()`（被监视外屏），不再检查 `monitor_toolbar`（固定 `false`），也不受 `control_ext` 原值干扰，且全屏期间不改 `control_ext` 原值。
+     - 短按 `≡`（<520ms 松手）：`KEYCODE_MENU` 注入 `monitorExtId()` 给外屏前台 App 弹自己的菜单。
+     - **长按 `≡`（≥520ms，`MENU_LONG_MS`）**：守护本地计时触发，置 `menuLongFired=true` 并广播 `com.y700.desk.action.MON_FULL_EXIT_SMALL`，松手 UP 一并吞掉（外屏 App 收不到菜单键、不会弹自己的菜单，也不走原来的 `control_ext` 翻转分支）。`HomeKeyReceiver` 收到后执行 `MonitorActivity.exitFullToSmallAndHandControl`：
+       1. `control_ext=false` 立即 `.commit()` 落盘 + `ModeController.notifyAllMain()`（输入路由立刻交回平板主屏）；
+       2. 清 `monitor_full=false` 并 `MonitorActivity.finish()`；
+       3. 拉起平板主屏桌面到前台，并在 260ms 后调 `SmallMonitorView.openOverlay` 重新挂上**全局悬浮小窗**继续观看外屏画面（外屏 App 全程不被杀、不中断）。
+     - 短按房子键（安全兜底）退出全屏回 display 0 主屏；长按房子键任务栏在全屏监视时开在 `monitorExtId()`；遥控蓝圆角标在 `remoteActive` 时显示在被控外屏右上角。
+   - **手柄与直达 display 0 的按键**：`MonitorActivity.dispatchKeyEvent` 拦截除音量/电源/静音/系统 HOME 外的按键，通过守护 Binder **code 23**（支持指定 `action`、`downTime`、`repeatCount`）原样注入到 `extId`（手柄长按连发方向也能生效）；音量/电源保留系统全局。`MonitorActivity.onResume` 会调用 `SmallMonitorView.closeActive()` 确保全屏画面不叠小窗。
+
+3. **全屏的分辨率和帧率设计（含是否遵守「以物理分辨率为界限」）**
+   - **遵守了老版本试验的物理分辨率界限规则**。老仓调研文档《扩展直出与插线帧率-调研测试交接.md》定义的回显规则为：`min(投屏源分辨率, 平板物理屏 16:9 区域 3040×1710)`，源比上限小则按源原生分辨率抓、不放大，按上限缩放时等比且偶数对齐。
+   - 当前全屏代码 `MonitorActivity` 调用 `session.setSource(extId, 0, 0, 60)`，`capW/capH` 传 `0,0` → 走守护 `ScreenCaptureSource.defaultCapSize`：以 `d.getMode().getPhysicalWidth()/Height()`（外屏源物理分辨率）为源，等比缩到 `MAX_CAP_W=3040`、`MAX_CAP_H=1710` 以内（代码常量实测即 `3040/1710`），只缩不放、偶数对齐。
+   - 因此当前 2560×1440 外屏，全屏抓的就是 **2560×1440 原生分辨率**，帧率目标 **60fps**（`ExtPreviewSession` 按 `1e9/60` 节流循环拉帧，实测约 **60.3fps**，抓帧约 4.5ms、绘制约 5.8ms）；若未来接 4K 外屏，抓帧上限自动锁在 `3040×1710` 内而不会超抓 4K。画面在平板 3040×1904 物理屏上按 16:9 等比居中显示（上下各约 97px 黑边）。
+
+4. **小屏的帧率和分辨率设计**
+   - **帧率目标固定 30fps**（实测稳定 `30~31 fps`）：小窗定位是「挂在后台长期边看边用的预览」，30fps 相比 60fps 直接砍掉一半抓帧频率、Binder 硬件缓冲传输和 GPU 绘制开销，显著降低功耗与发热；如需高刷小窗后续可加 30/60 档位开关。
+   - **默认/最小抓帧分辨率：720p（1280×720）下限**，且永不超过外屏源物理分辨率：`capW = clamp(当前视频区物理像素宽, 1280, srcW)`（若 `srcW < 1280` 则直接用 `srcW`），`capH` 按源宽高比等比算并取偶数。当前 2560×1440 外屏默认小窗即抓 `1280×720`。
+   - **随无极缩放联动**：小窗默认物理宽度约 1112px（视频区约 1080px），默认抓 `1280×720` 由 GPU 微降采样到屏幕，文字清晰且开销低；用户把窗口拉大后松手，抓帧宽度自动升到视频区真实像素宽（例如窗口拉到 1912px 时升到 `1880×1058`），拉得再大也不超过源物理宽 `2560`；窗口缩小时抓帧下限仍保留 `1280` 保证小图清晰，最后由显示端缩放贴合。
+
+### 8.2 v0.2 真机验收记录（2026-12-25）
+- **小窗全局悬浮与缩放**：开启无障碍后小窗挂在 `TYPE_ACCESSIBILITY_OVERLAY` 层；在平板上启动 Via 浏览器后截图确认小窗完整压在 Via 页面与搜索框上方且 `30 fps` 不中断；右下角连续拖动放大宽度 `1112→1912`（对应 800px 拖动位移）窗口平滑变大，松手 120ms 后抓帧与标签变为 `1880×1058`；反方向缩到 `632×453` 窗口时标题、全屏、暂停、关闭按钮均无重叠，抓帧回落 `1280×720`。
+- **极简全屏与输入路由**：全屏截图只有右上角一颗「退出全屏」胶囊。`sendevent` 模拟实体遥控器两次右键：外屏桌面焦点移动至「夸克网盘」、外屏出现遥控角标，平板 `MonitorActivity` 始终前台；平板触屏点画面中的外屏图库图标，外屏 `mFocusedApp` 变为 `com.zui.gallery`，平板仍停留全屏。
+- **长按≡交还主屏留小窗**：`sendevent` 按住 `127` 持续 `0.75s` 后，`y700desk.xml` 中 `monitor_full=false`、`control_ext=false`；平板 display 0 回到 `MainActivity`，`Y700SmallMonitor` 窗口自动重新出现并以 `31 fps` 回显外屏图库，外屏 `com.zui.gallery` 保持运行未被关闭。
+- **手柄/直达按键与退出按钮**：全屏下用 `input -d 0 keyevent KEYCODE_BACK`（绕过守护直达 `MonitorActivity.dispatchKeyEvent`）测试，`MonitorActivity` 未退出（BACK 已转发外屏）；点右上角「退出全屏」按钮（坐标按 3040×1904 物理屏映射）后 `MonitorActivity` 关闭、`monitor_full=false`、无残留小窗，回到平板主屏桌面。

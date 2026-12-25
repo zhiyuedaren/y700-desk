@@ -163,4 +163,34 @@ public final class MonitorClient {
             }
         });
     }
+
+    /** 异步向指定 displayId 注入指定动作的按键事件（DOWN/UP + repeatCount），供全屏手柄直控外屏。 */
+    static void injectKeyActionAsync(final int targetDisplayId, final int keyCode, final int action,
+                                     final long downTime, final int repeat) {
+        if (targetDisplayId < 0) return;
+        keyExecutor.execute(new Runnable() {
+            @Override public void run() {
+                IBinder b = binder;
+                if (b == null) return;
+                Parcel d = Parcel.obtain(), r = Parcel.obtain();
+                try {
+                    d.writeInterfaceToken(IFACE);
+                    d.writeInt(targetDisplayId);
+                    d.writeInt(keyCode);
+                    d.writeInt(action);
+                    d.writeLong(downTime > 0 ? downTime : android.os.SystemClock.uptimeMillis());
+                    d.writeInt(repeat);
+                    if (b.transact(23, d, r, 0)) {
+                        r.readException();
+                        r.readInt();
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("MonitorClient", "injectKeyAction err " + t);
+                } finally {
+                    d.recycle();
+                    r.recycle();
+                }
+            }
+        });
+    }
 }
