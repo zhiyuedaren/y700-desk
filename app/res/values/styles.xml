@@ -11,4 +11,18 @@
         <item name="android:windowDisablePreview">true</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
+
+    <!-- 全屏外屏监视器：纯黑不透明背景，铺满平板内置屏 -->
+    <style name="Theme.Y700Monitor" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
 </resources>

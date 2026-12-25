@@ -117,11 +117,26 @@
 - 小窗 `smallMonitorContainer` 内放标题栏 View + `SurfaceView` + 底部说明栏（普通 View 叠加在 `setZOrderMediaOverlay(true)` 的 `SurfaceView` 上方是 Android 标准可行做法）。
 - 小窗与全屏切换：**同一时刻只存在一路抓帧会话**（避免两路 60fps 拉帧/绘制翻倍开销与 GPU 抢占）。小窗 → 全屏：停并 `release` 小窗会话 → 隐藏小窗容器 → 启动 `MonitorActivity`（其内部新建 `ExtPreviewSession` 绑自己的全屏 `SurfaceView`）；全屏「缩为小窗」：`finish` 全屏页并在 `MainActivity` 重新挂起小窗会话。每次切换耗时在百毫秒级（`SurfaceView` 创建即出帧）。
 
-## 7. 待确认点（用户拍板后即可进入编码）
+## 7. 用户拍板结论与首版真机验证（2026-12-25 已实现）
 
-1. **小窗是否完全只看？** 当前设计小窗不注入触摸（双击画面或点「全屏」进全屏触屏），位置可拖动记忆。是否认可，还是希望小窗内也能直接点外屏？
-2. **全屏下物理「返回」键优先给谁？**
-   - 方案 A（稿内默认）：工具栏收起时「返回」定向发给外屏 App（方便退出外屏视频全屏等）；工具栏展开时「返回」收起工具栏；退出监视器用「退出全屏」按钮或短按房子键。
-   - 方案 B：「返回」优先退出全屏回小窗/桌面（退出监视器直观，但看外屏视频时不能直接用返回键退出视频全屏，要走工具栏「外屏返回」）。
-3. **全屏手柄呼出本机工具栏用哪个键？** 若手柄方向/A 默认发给外屏，工具栏快捷键建议用 `Start`（`Select` 现承担切换平板/外屏操控权，全屏内容易混淆）。另外全屏预览期间是否禁用「长按 ≡ 切 `control_ext`」避免干扰？
-4. **全屏工具栏要不要加「关闭外屏当前 App」？** 当前刻意不加（退出/拔线都不关外屏 App；要关可用长按房子键呼出已有任务栏关闭）。如需直达，可加第 5 个按钮并带二次确认。
+### 7.1 用户拍板 4 点（已落实到代码）
+1. **小窗只看、不控外屏**：小窗不注入触摸；可拖动标题栏换位并记忆位置（`sm_cx_frac`/`sm_cy_frac`），双击视频区或点标题栏「全屏」进入全屏预览；右上「×」直接关闭小窗释放拉流会话。
+2. **全屏下操控权给到外屏（方案 A）**：
+   - 工具栏收起（`monitor_toolbar=false`）时：平板手指触控（含多指）直接映射注入外屏；物理遥控器/手柄的「返回」「方向」「OK」经 `HomeKeyDaemon` 按 `monitor_full` prefs 定向发到被监视外屏（`monitor_ext_id`）。
+   - 工具栏展开（`monitor_toolbar=true`）时：方向键/OK 作用于平板本机工具栏 4 按钮（「缩为小窗 / 外屏返回 / 暂停画面(继续画面) / 退出全屏」），「返回」或 `≡` 收起工具栏。
+   - 退出全屏：点右上「退出全屏」或工具栏「退出全屏」，或实体短按房子键（`102`）回平板桌面。
+3. **全屏呼出本机工具栏默认键位（先做一版试手感）**：
+   - 实体小米遥控器 `≡`（内核 `KEY_COMPOSE=127`）：监视全屏期间，`HomeKeyDaemon` **暂停长按≡切 `control_ext`**，改为短按与长按都在松手时向 display 0 的 `MonitorActivity` 发一次 `KEYCODE_MENU`，呼出/收起本机工具栏（退出监视器自动恢复原长按切控制权逻辑）。
+   - 手柄：工具栏收起时按 `Start`/`Select` 或 `≡` 呼出本机工具栏（`MonitorActivity.dispatchKeyEvent` 内处理）。
+   - 全屏下 **不修改 `control_ext` 原值**，退出全屏后双屏日常操控归属保持原样。
+4. **暂不加「关闭外屏当前 App」按钮**：退出、缩窗、拔线、切小窗均 **不 force-stop、不 removeTask 外屏 App**；外屏当前应用自然留在原屏继续运行（要关 App 可用长按房子键呼出已有任务栏）。
+
+### 7.2 最终实现结构与验证数据
+- **独立 root 守护 `MonitorDaemon`**（锁/PID/stamp：`/data/local/tmp/.y700_desk_mon.{lock,pid,stamp}`）：不注册 `ServiceManager` 名、不 grab 输入节点（与 `HomeKeyDaemon` 和老项目进程互不干扰）。App 启动/需要时由 `MonitorBridge` 按 stamp 自动拉起，守护通过广播 `com.y700.desk.HANDOVER`（`setPackage("com.y700.desk")`）把本地 Binder 交给 `MonitorBinderReceiver` → `MonitorClient`（每 3s 重发，支持 `PING_MON_DAEMON` 立即握手）。Binder 接口：10=抓帧（`ScreenCaptureSource.captureOnce` 直抓物理外屏 `HardwareBuffer`）、20=同步多点触控注入（同线程 DOWN/MOVE/UP、`MotionEvent.setDisplayId(extId)`）、21=定向按键注入、22=存活探测。
+- **拉流与绘制**：`ExtPreviewSession`（源自老项目同名类精简）在 App 自己进程里用 `Surface.lockHardwareCanvas` 画自己的 `SurfaceView`（严格遵守守护不画 App Surface 红线）。小窗（`SmallMonitorView` 内嵌于 `MainActivity` 的 `FrameLayout` 根容器）与全屏（`MonitorActivity`）**同一时刻只跑一路会话**；两者切换用 `wantSmallOnReturn` 静态标志 + `MainActivity.onResume` 消费后 180ms 自动重开小窗。
+- **安全与生命周期**：小窗和全屏会话均保留 `FLAG_SECURE` 检测与深色安全占位遮罩；小窗每秒自检外屏断开自动关闭；`MainActivity.onPause` 暂停拉流；`HomeKeyDaemon` 通过 `y700desk.xml` 的 `monitor_full`/`monitor_toolbar`/`monitor_ext_id` 三个键（`commit()` 同步落盘）路由实体按键；`tickBadges` 右上角遥控角标在工具栏打开时隐藏，工具栏收起且遥控器激活时显示在外屏。
+- **真机实测（2026-12-25，HDMI `displayId=153` 2560×1440@120Hz，内置屏 `3040×1904`）**：
+  - 入口弹窗新增蓝卡「外接画面回显（平板监视器）」+「小窗预览 / 全屏预览」两按钮，排版与焦点默认项正常。
+  - 小窗预览稳定 **30~31 fps（1280×720，抓帧约 3.9ms）**，画面贴合卡片无黑边；全屏 `MonitorActivity` **2560×1440 @ 60.3 fps（抓帧 4.5ms / 绘制 5.8ms）**，画面与外屏物理屏逐像素一致。
+  - 从平板全屏画面点外屏「图库」，外屏焦点 App 真实切到 `com.zui.gallery`；工具栏「外屏返回」让外屏图库退回桌面而平板 `MonitorActivity` 保持前台。
+  - 实体小米遥控器节点 `sendevent` 端到端验证：短按/长按 `≡` 呼出本机工具栏且 `control_ext` 不变；工具栏内方向右键移动焦点框到「外屏返回」；返回键只收起工具栏；短按房子键关闭 `MonitorActivity` 并回 display 0 平板桌面。全屏点「缩为小窗」自动回主屏并恢复 31fps 悬浮小窗；小窗「×」关闭后主屏与小窗会话干净释放。

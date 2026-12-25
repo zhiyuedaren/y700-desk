@@ -23,7 +23,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "Y700Desk";
     private static AppRepo sRepo;
 
-    private DeskView view;
+    DeskView view;
+    private android.widget.FrameLayout rootLayout;
+    private SmallMonitorView smallMon;
     private ModeController mc;
     private InputTracker tracker;
     private AppRepo repo;
@@ -70,7 +72,12 @@ public class MainActivity extends Activity {
 
         displayId = currentDisplayId();
         view = new DeskView(this, displayId != Display.DEFAULT_DISPLAY);
-        setContentView(view);
+        rootLayout = new android.widget.FrameLayout(this);
+        rootLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        rootLayout.addView(view, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(rootLayout);
         applyImmersive();
 
         mc.addListener(view);
@@ -197,6 +204,13 @@ public class MainActivity extends Activity {
         Log.i(TAG, "onResume displayId=" + displayId);
         resumedForFs = true;
         scheduleExtFsCheck();
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            if (smallMon != null) smallMon.setHostPaused(false);
+            if (MonitorActivity.consumeWantSmall()) {
+                h.postDelayed(new Runnable() { @Override public void run() { openSmallMonitor(); } }, 180);
+            }
+        }
+        handleIntentExtras(getIntent());
     }
 
     private final Runnable clockTick = new Runnable() {
@@ -207,6 +221,7 @@ public class MainActivity extends Activity {
     };
 
     @Override protected void onPause() {
+        if (smallMon != null) smallMon.setHostPaused(true);
         super.onPause();
         resumedForFs = false;
         h.removeCallbacks(extFsCheckRunnable);
@@ -214,6 +229,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (smallMon != null) closeSmallMonitor();
         h.removeCallbacks(clockTick);
         h.removeCallbacks(longRunnable);
         DeskBus.unregister(displayId, this);
@@ -232,6 +248,132 @@ public class MainActivity extends Activity {
         setIntent(intent);
         applyImmersive();
         if (view != null) view.resetToHome();
+        handleIntentExtras(intent);
+    }
+
+    private void handleIntentExtras(Intent it) {
+        if (it == null) return;
+        final String msg = it.getStringExtra("toast_msg");
+        if (msg != null && !msg.isEmpty()) {
+            it.removeExtra("toast_msg");
+            if (view != null) view.toast(msg);
+        }
+        if (it.getBooleanExtra("open_small", false)) {
+            it.removeExtra("open_small");
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                h.postDelayed(new Runnable() { @Override public void run() { openSmallMonitor(); } }, 180);
+            }
+        }
+    }
+
+    // ==================== 外屏画面回显（小窗 / 全屏） ====================
+
+    void noteTouch(android.view.MotionEvent ev) {
+        try { tracker.noteMotion(ev); } catch (Throwable ignored) { }
+    }
+
+    boolean isSmallMonitorOpen() { return smallMon != null && !smallMon.isClosed(); }
+
+    void toggleSmallMonitor() {
+        if (isSmallMonitorOpen()) closeSmallMonitor();
+        else openSmallMonitor();
+    }
+
+    void openSmallMonitor() {
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            view.toast("小窗回显请在平板主屏使用");
+            return;
+        }
+        final int extId = mc.extDisplayId();
+        if (extId < 0) {
+            view.toast("请先连接外接显示器");
+            return;
+        }
+        if (isSmallMonitorOpen()) return;
+        closeSmallMonitor();
+
+        int rw = rootLayout != null ? rootLayout.getWidth() : 0;
+        int rh = rootLayout != null ? rootLayout.getHeight() : 0;
+        if (rw <= 0 || rh <= 0) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            rw = dm.widthPixels;
+            rh = dm.heightPixels;
+        }
+        boolean portrait = rh > rw;
+        float designW = portrait ? 1080f : 1520f;
+        float sc = rw / designW;
+        float wDesign = portrait ? 760f : 556f;
+        float hDesign = 46f + (wDesign - 16f) * 9f / 16f + 40f;
+        int wPx = Math.round(wDesign * sc);
+        int hPx = Math.round(hDesign * sc);
+
+        int[] cap = calcSmallCapSize(extId);
+        SmallMonitorView v = new SmallMonitorView(this, extId, cap[0], cap[1], portrait);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(wPx, hPx);
+        float defCx = portrait ? 0.5f : 0.7842f;
+        float defCy = portrait ? 0.36f : 0.455f;
+        float cxFrac = Store.sp(this).getFloat("sm_cx_frac", -1f);
+        float cyFrac = Store.sp(this).getFloat("sm_cy_frac", -1f);
+        if (cxFrac < 0f || cyFrac < 0f || cxFrac > 1.2f || cyFrac > 1.2f) { cxFrac = defCx; cyFrac = defCy; }
+        int minL = Math.round(16 * sc), maxL = Math.max(minL, rw - wPx - Math.round(16 * sc));
+        int minT = Math.round(64 * sc), maxT = Math.max(minT, rh - hPx - Math.round(150 * sc));
+        lp.leftMargin = Math.max(minL, Math.min(maxL, Math.round(rw * cxFrac - wPx / 2f)));
+        lp.topMargin = Math.max(minT, Math.min(maxT, Math.round(rh * cyFrac - hPx / 2f)));
+        smallMon = v;
+        rootLayout.addView(v, lp);
+        v.applyPauseState();
+        view.invalidate();
+    }
+
+    void closeSmallMonitor() {
+        SmallMonitorView v = smallMon;
+        smallMon = null;
+        if (v != null) {
+            v.releaseMonitor();
+            if (rootLayout != null) rootLayout.removeView(v);
+        }
+        if (view != null) view.invalidate();
+    }
+
+    void openMonitorFull() {
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            view.toast("全屏触屏回显请在平板主屏打开");
+            return;
+        }
+        int extId = mc.extDisplayId();
+        if (extId < 0) {
+            view.toast("请先连接外接显示器");
+            return;
+        }
+        // 同一时刻只保留一路抓帧会话：先释放小窗拉流
+        closeSmallMonitor();
+        try {
+            Intent it = new Intent(this, MonitorActivity.class);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            it.putExtra("ext_id", extId);
+            android.app.ActivityOptions opts = android.app.ActivityOptions.makeBasic();
+            opts.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
+            startActivity(it, opts.toBundle());
+        } catch (Throwable t) {
+            view.toast("无法打开全屏预览：" + t.getMessage());
+        }
+    }
+
+    private int[] calcSmallCapSize(int extId) {
+        try {
+            android.hardware.display.DisplayManager dms =
+                    (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+            android.view.Display d = dms != null ? dms.getDisplay(extId) : null;
+            if (d != null && d.getMode() != null) {
+                int sw = d.getMode().getPhysicalWidth(), sh = d.getMode().getPhysicalHeight();
+                if (sw > 0 && sh > 0) {
+                    double k = Math.min(1.0, Math.min(1280.0 / sw, 720.0 / sh));
+                    return new int[]{Math.max(64, ((int) Math.round(sw * k)) & ~1),
+                                     Math.max(64, ((int) Math.round(sh * k)) & ~1)};
+                }
+            }
+        } catch (Throwable ignored) { }
+        return new int[]{1280, 720};
     }
 
     @Override public void onConfigurationChanged(Configuration newConfig) {

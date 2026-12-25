@@ -42,6 +42,7 @@ y700-desk/
 │   ├── upstream-research.md                    # 前置研究成果索引（老仓库本地路径 + GitHub 固定 commit 永久链接 + 借鉴原因）
 │   ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
 │       ├── ui-design-v0.1.md                       # UI v0.1.2 设计规范（尺寸 token、配色、手柄/小米遥控器键位与操控转移规则）
+│       ├── ui-monitor-v0.1.md                      # 外屏画面回显（小窗/全屏监视器）设计与首版实现验证记录（§7 已落地）
 │   └── decisions/
 │       └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
 ├── build.bat                                   # 无 Gradle 手写构建脚本（JDK17 + build-tools 35.0.0，成功输出 BUILD_OK）

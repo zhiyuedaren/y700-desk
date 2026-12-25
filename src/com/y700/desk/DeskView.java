@@ -476,7 +476,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         rr(c, ex + 22, ey + 36, 60, 60, 16, Theme.paint(th.blueSoft));
         Theme.drawIcon(c, "monitor", ex + 52, ey + 66, 34, th.blue);
         c.drawText("外接显示器", ex + 100, ey + 56, Theme.text(20f, th.textMain, true));
-        c.drawText(extSummaryText(), ex + 100, ey + 86, Theme.text(14.5f, th.textSub, false));
+        c.drawText(heroSubText(), ex + 100, ey + 86, Theme.text(14.5f, th.textSub, false));
         c.drawText("›", ex + ew - 26, ey + 38, Theme.text(22f, th.textFaint, false));
         hits.add(new Hit(ex, ey, ew, eh, ex, ey, ew, eh, "hero", K_HERO));
 
@@ -551,7 +551,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         rr(c, ex + 24, ey + 38, 60, 60, 16, Theme.paint(th.blueSoft));
         Theme.drawIcon(c, "monitor", ex + 54, ey + 68, 34, th.blue);
         c.drawText("外接显示器", ex + 104, ey + 60, Theme.text(23f, th.textMain, true));
-        c.drawText(extSummaryText(), ex + 104, ey + 94, Theme.text(17f, th.textSub, false));
+        c.drawText(heroSubText(), ex + 104, ey + 94, Theme.text(17f, th.textSub, false));
         hits.add(new Hit(ex, ey, ew, eh, ex, ey, ew, eh, "hero", K_HERO));
 
         c.drawText("常用应用", 56, 622, Theme.text(28f, th.textMain, true));
@@ -629,6 +629,11 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private String extSummaryText() {
         String s = mc.extSummary();
         return mc.extDisplayId() >= 0 ? ("已连接 · " + s) : "未连接 · 点按设置有线投屏";
+    }
+
+    private String heroSubText() {
+        if (!isExternal && host.isSmallMonitorOpen()) return "小窗预览中 · 点击查看";
+        return extSummaryText();
     }
 
     /** 常用区横向滚动几何：平板横屏 5 列 / 外屏 6 列，均按「每列 2 个、连续像素滑动」排列。 */
@@ -1211,19 +1216,67 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private Canvas cHelper;
 
     private void drawModePopup(Canvas c, List<Hit> hits) {
-        float w = Math.min(1120f, designW() - 48f), h = 670f;
+        float w = Math.min(1120f, designW() - 48f), h = Math.min(716f, designH() - 48f);
         float top = drawModalFrame(c, "输出模式与显示参数", "外接屏：" + mc.extSummary(), w, h);
-        float x = modalCard.left + 40;
+        float x = modalCard.left + 40, R = modalCard.right;
+        boolean extOk = mc.extDisplayId() >= 0;
+        boolean smallOn = host.isSmallMonitorOpen();
+
+        // 新增：外屏画面回显入口卡（蓝色清透大卡 + 小窗预览 / 全屏预览）
+        float blockTop = modalCard.top + 112f, blockH = h < 660f ? 152f : 170f;
+        float bw = w - 80;
+        rr(c, x, blockTop, bw, blockH, 24, Theme.paint(th.blueSoft));
+        rr(c, x, blockTop, bw, blockH, 24, Theme.stroke(withAlpha(th.blue, extOk ? 0x4D : 0x22), 1.5f));
+
+        float iconS = 74f, icX = x + 26, icY = blockTop + (blockH - iconS) * 0.5f;
+        rr(c, icX, icY, iconS, iconS, 20, Theme.paint(extOk ? th.blue : th.textFaint));
+        Theme.drawIcon(c, "monitor", icX + iconS * 0.5f, icY + iconS * 0.5f, 38, Color.WHITE);
+
+        float tx = icX + iconS + 20;
+        c.drawText("外屏画面回显（平板监视器）", tx, blockTop + 50, Theme.text(21f, th.textMain, true));
+        c.drawText("物理外屏直抓回显 · 不做虚拟屏二次合成 · 不中断外屏当前 App", tx, blockTop + 78, Theme.text(13.5f, th.textSub, false));
+        c.drawText("小窗只看可拖动 · 全屏铺满可触屏操控外屏", tx, blockTop + 100, Theme.text(13.5f, th.textSub, false));
+        int badgeBg = extOk ? 0x1F10B981 : 0x1F64748B;
+        int badgeFg = extOk ? 0xFF0B8A5C : th.textFaint;
+        String badgeTxt = extOk ? "外屏在线，可直接打开预览" : "未连接外屏 · 连接后可开启回显";
+        float badgeW = Theme.text(12f, badgeFg, true).measureText(badgeTxt) + 24f;
+        float badgeY = blockTop + blockH - 32;
+        rr(c, tx, badgeY, badgeW, 24, 12, Theme.paint(badgeBg));
+        c.drawText(badgeTxt, tx + 12, badgeY + 17, Theme.text(12f, badgeFg, true));
+
+        // 两个并列入口按钮（右对齐）
+        float bGap = 16f, btnW = Math.min(238f, (bw - 560f - bGap) * 0.5f);
+        float b1L = R - 40f - 24f - btnW - bGap - btnW;
+        float b2L = b1L + btnW + bGap;
+        float bTop = blockTop + 26f, bH = blockH - 52f;
+
+        rr(c, b1L, bTop, btnW, bH, 16, Theme.paint(th.dark ? 0xCC162D50 : 0xFFEEF4FF));
+        rr(c, b1L, bTop, btnW, bH, 16, Theme.stroke(withAlpha(th.blue, extOk ? 0x4D : 0x22), 2f));
+        Theme.drawIcon(c, "pip", b1L + 32, bTop + 36, 26, extOk ? th.blue : th.textFaint);
+        c.drawText(smallOn ? "关闭小窗" : "小窗预览", b1L + 50, bTop + 42, Theme.text(20f, extOk ? th.textMain : th.textFaint, true));
+        c.drawText(smallOn ? "点击停止小窗回显" : "首页悬浮边看边用", b1L + 22, bTop + bH - 22, Theme.text(13f, th.textSub, false));
+        hits.add(new Hit(b1L, bTop, btnW, bH, b1L, bTop, btnW, bH, "m_small", K_MODAL));
+        modalActions.put("m_small", "mon:small");
+
+        rr(c, b2L, bTop, btnW, bH, 16, Theme.paint(extOk ? th.blue : 0xFF93B4F5));
+        Theme.drawIcon(c, "expand", b2L + 32, bTop + 36, 26, Color.WHITE);
+        c.drawText("全屏预览", b2L + 50, bTop + 42, Theme.text(20f, Color.WHITE, true));
+        c.drawText("铺满画面 · 触屏直控外屏", b2L + 22, bTop + bH - 22, Theme.text(13f, 0xDFFFFFFF, false));
+        hits.add(new Hit(b2L, bTop, btnW, bH, b2L, bTop, btnW, bH, "m_full", K_MODAL));
+        modalActions.put("m_full", "mon:full");
+
+        // 既有模式三卡（紧凑排布，动作与文案保持不变）
+        float top2 = blockTop + blockH + 18f;
         String[] titles = {"0 日用模式", "1 镜像模式", "2 扩展模式"};
         String[] subs = {"普通手持平板桌面", "1:1 复刻平板画面到大屏", "外屏显示我们的桌面"};
         int cur = mc.state();
         float cardW = (w - 80 - 48) / 3f;
         for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (cardW + 24), top, x + i * (cardW + 24) + cardW, top + 148);
+            RectF r = new RectF(x + i * (cardW + 24), top2, x + i * (cardW + 24) + cardW, top2 + 132);
             addModalItem(hits, i, r, titles[i], subs[i], "mode:" + i, cur == i, true);
         }
 
-        float y2 = top + 176;
+        float y2 = top2 + 150;
         c.drawText("有线投屏直控（不跳系统设置页）", x, y2 + 16, Theme.text(16f, th.textSub, true));
         String[] bl = {
             "声音：" + (mc.getOutputSound() == 1 ? "显示器" : "平板"),
@@ -1231,17 +1284,17 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             "分辨率 / 帧率 ›"
         };
         for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (cardW + 24), y2 + 30, x + i * (cardW + 24) + cardW, y2 + 106);
+            RectF r = new RectF(x + i * (cardW + 24), y2 + 30, x + i * (cardW + 24) + cardW, y2 + 92);
             addModalItem(hits, 3 + i, r, bl[i], "", "disp:" + i, false, true);
         }
-        c.drawText("分辨率与镜像切换需外接屏已连接；切回日用或扩展会自动恢复镜像前参数", x, y2 + 134, Theme.text(13.5f, th.textFaint, false));
 
         String[] foot = {mc.isDefaultHome() ? "默认桌面：已是 Y700 Desk" : "设为默认桌面", "更多设置", "关闭"};
         float fw = (w - 80 - 40) / 3f;
         for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (fw + 20), modalCard.bottom - 100, x + i * (fw + 20) + fw, modalCard.bottom - 36);
+            RectF r = new RectF(x + i * (fw + 20), modalCard.bottom - 98, x + i * (fw + 20) + fw, modalCard.bottom - 38);
             addModalItem(hits, 6 + i, r, foot[i], "", "modefoot:" + i, false, false);
         }
+        lastHits = new ArrayList<>(hits);
     }
 
     private void drawSettingsPopup(Canvas c, List<Hit> hits) {
@@ -1407,7 +1460,17 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     }
 
     private void runModalAction(String ma) {
-        if (ma.startsWith("mode:")) {
+        if ("mon:small".equals(ma)) {
+            popup = POP_NONE;
+            if (mc.extDisplayId() < 0) { toast("请先连接外接显示器"); invalidate(); return; }
+            host.toggleSmallMonitor();
+            invalidate();
+        } else if ("mon:full".equals(ma)) {
+            popup = POP_NONE;
+            if (mc.extDisplayId() < 0) { toast("请先连接外接显示器"); invalidate(); return; }
+            host.openMonitorFull();
+            invalidate();
+        } else if (ma.startsWith("mode:")) {
             int s = Integer.parseInt(ma.substring(5));
             popup = POP_NONE;
             mc.setOutputState(s, host, toastSink());
@@ -1634,7 +1697,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             case K_HERO:
                 savedFocusKey = focusKey;
                 popup = POP_MODE;
-                focusKey = "m:" + mc.state();
+                focusKey = "m_full";
                 invalidate();
                 break;
             case K_DOCK: {

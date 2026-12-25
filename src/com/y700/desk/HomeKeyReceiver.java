@@ -14,7 +14,10 @@ public class HomeKeyReceiver extends BroadcastReceiver {
         if ("com.y700.desk.action.HOME_RESET".equals(action)) {
             final int displayId = intent.getIntExtra("displayId", 0);
             runOnMain(new Runnable() {
-                @Override public void run() { resetOrLaunch(context, displayId, 0); }
+                @Override public void run() {
+                    if (displayId == 0) MonitorActivity.dismissIfOpen(); // 短按房子键关闭平板上的全屏监视器
+                    resetOrLaunch(context, displayId, 0);
+                }
             });
         } else if ("com.y700.desk.action.HANDOFF_CONTROL".equals(action)) {
             runOnMain(new Runnable() {

@@ -158,6 +158,26 @@ final class Theme {
                 rr(c, 6, 10, 38, 26, 4, st);
                 c.drawLine(19, 42, 31, 42, st); c.drawLine(25, 36, 25, 42, st);
                 break;
+            case "pip":
+                rr(c, 5, 11, 40, 28, 4, st);
+                rr(c, 27, 24, 13, 10, 2, fl);
+                break;
+            case "expand":
+                c.drawLine(9, 20, 9, 9, st); c.drawLine(9, 9, 20, 9, st); c.drawLine(10, 10, 21, 21, st);
+                c.drawLine(30, 41, 41, 41, st); c.drawLine(41, 41, 41, 30, st); c.drawLine(40, 40, 29, 29, st);
+                break;
+            case "lock":
+                rr(c, 12, 23, 26, 20, 4, fl);
+                c.drawArc(17, 9, 33, 31, 180, 180, false, st);
+                break;
+            case "touch":
+                c.drawCircle(25, 25, 17, st);
+                c.drawCircle(25, 25, 6, fl);
+                break;
+            case "close":
+                c.drawLine(14, 14, 36, 36, st);
+                c.drawLine(36, 14, 14, 36, st);
+                break;
             case "gamepad":
                 Path gp = new Path();
                 gp.moveTo(15, 18); gp.lineTo(35, 18);

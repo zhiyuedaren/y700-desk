@@ -60,6 +60,25 @@
             android:configChanges="orientation|screenSize|screenLayout|density|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:windowSoftInputMode="adjustNothing|stateAlwaysHidden" />
 
+        <activity
+            android:name=".MonitorActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.y700.desk.monitor"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="false"
+            android:theme="@style/Theme.Y700Monitor"
+            android:configChanges="orientation|screenSize|screenLayout|density|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustNothing|stateAlwaysHidden" />
+
+        <receiver
+            android:name=".MonitorBinderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.y700.desk.HANDOVER" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".HomeKeyReceiver"
             android:exported="true">
