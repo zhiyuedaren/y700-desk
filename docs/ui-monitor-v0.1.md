@@ -182,3 +182,8 @@
 - **极简全屏与输入路由**：全屏截图只有右上角一颗「退出全屏」胶囊。`sendevent` 模拟实体遥控器两次右键：外屏桌面焦点移动至「夸克网盘」、外屏出现遥控角标，平板 `MonitorActivity` 始终前台；平板触屏点画面中的外屏图库图标，外屏 `mFocusedApp` 变为 `com.zui.gallery`，平板仍停留全屏。
 - **长按≡交还主屏留小窗**：`sendevent` 按住 `127` 持续 `0.75s` 后，`y700desk.xml` 中 `monitor_full=false`、`control_ext=false`；平板 display 0 回到 `MainActivity`，`Y700SmallMonitor` 窗口自动重新出现并以 `31 fps` 回显外屏图库，外屏 `com.zui.gallery` 保持运行未被关闭。
 - **手柄/直达按键与退出按钮**：全屏下用 `input -d 0 keyevent KEYCODE_BACK`（绕过守护直达 `MonitorActivity.dispatchKeyEvent`）测试，`MonitorActivity` 未退出（BACK 已转发外屏）；点右上角「退出全屏」按钮（坐标按 3040×1904 物理屏映射）后 `MonitorActivity` 关闭、`monitor_full=false`、无残留小窗，回到平板主屏桌面。
+
+### 8.3 v0.2.1 细节修正（2026-12-25 用户第三轮反馈，已真机验证）
+1. **小窗去掉暂停按钮**：小窗不暂停、持续拉流，头部右侧只保留 `fps` 数值、蓝色「全屏」胶囊与「关闭 ×」（删除 `pauseRect`/`userPaused`/`applyPauseState`，`fullRect` 右移至 `w-140s..w-52s`、`fpsRight=w-150s` 保持间距）。
+2. **全屏下短按小房子回「扩展屏的主屏」而非退回平板**：原实现 `HomeKeyDaemon.onHouseDown` 在 `monitor_full` 时硬编码目标 `displayId=0` 触发 `HOME_RESET` 里的 `MonitorActivity.dismissIfOpen()`，导致退回平板主屏。现改为全屏监视期间 `onHouseDown` 目标屏取 `monitorExtId()`：`am start --display <extId> ... MainActivity` + `HOME_RESET(displayId=extId)` 只把外屏桌面切到外屏前台并复位外屏主屏状态，外屏 `displayId != 0` 因此不会调用 `dismissIfOpen()`。平板 `MonitorActivity` 原实例继续前台全屏、`monitor_full` 保持 `true`、画面实时切到外屏桌面。
+   - 真机实测（外屏 displayId=155）：全屏下先在外屏打开图库（外屏 `mFocusedApp=com.zui.gallery`），用 `sendevent /dev/input/event10` 短按房子键（102，0.1s）后：外屏 `mFocusedApp` 变为 `com.y700.desk/.MainActivity`，平板 `mFocusedApp` 仍为同一个 `MonitorActivity`（ActivityRecord 实例未变），prefs `monitor_full=true`；截屏确认全屏画面已显示外屏桌面，仅右上角保留「退出全屏」。

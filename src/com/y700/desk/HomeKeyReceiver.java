@@ -15,7 +15,7 @@ public class HomeKeyReceiver extends BroadcastReceiver {
             final int displayId = intent.getIntExtra("displayId", 0);
             runOnMain(new Runnable() {
                 @Override public void run() {
-                    if (displayId == 0) MonitorActivity.dismissIfOpen(); // 短按房子键关闭平板上的全屏监视器
+                    if (displayId == 0) MonitorActivity.dismissIfOpen(); // 仅当回的是平板主屏才关闭全屏监视器；全屏监视下房子键传的是外屏 displayId，全屏保持开启
                     resetOrLaunch(context, displayId, 0);
                 }
             });

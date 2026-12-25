@@ -30,6 +30,7 @@ import android.widget.FrameLayout;
  * - 全部触屏（除退出按钮）与全部遥控/手柄按键（方向/OK/返回/短按≡等）均发往被监视外屏 extId；
  * - 实体小米遥控器长按 ≡（由 HomeKeyDaemon grab 独占计时）→ 广播 MON_FULL_EXIT_SMALL：
  *   交还 control_ext=false 给主屏、退出全屏并保留全局悬浮小窗继续观看；短按 ≡ 发往外屏；
+ *   短按小房子键（HomeKeyDaemon 定向到 monitorExtId）回外屏自己的主屏，平板全屏预览不退出；
  * - 分辨率遵守老实验上限 min(外屏源物理分辨率, 3040×1710 原比例)（session 传 capW/capH=0 走守护 defaultCapSize），目标 60fps。
  */
 public class MonitorActivity extends Activity {

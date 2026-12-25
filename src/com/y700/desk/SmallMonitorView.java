@@ -27,7 +27,7 @@ import android.widget.Toast;
  * - 宿主为 TYPE_ACCESSIBILITY_OVERLAY（系统无障碍层，悬浮于所有 App 之上，不依赖被 ZUI 拦截的 SYSTEM_ALERT_WINDOW）；
  * - FLAG_NOT_FOCUSABLE：永不抢底层 App 的遥控/键盘/输入法焦点；
  * - 右下角手柄无极连续缩放（拖动时纯几何跟手缩放保持源宽高比，松手后抓帧分辨率一次性对齐新视频区像素且不超过源物理分辨率）；
- * - 头部空白拖动移位并记忆位置与宽度；右上角「全屏」「暂停」「关闭」，双击视频区进全屏。
+ * - 头部空白拖动移位并记忆位置与宽度；右上角只保留「全屏」「关闭」（不暂停，持续拉流），双击视频区进全屏。
  */
 @SuppressLint("ViewConstructor")
 public class SmallMonitorView extends FrameLayout {
@@ -151,7 +151,6 @@ public class SmallMonitorView extends FrameLayout {
     private final ExtPreviewSession session;
     private volatile int capW, capH;
     private boolean closed;
-    private boolean userPaused = false;
     private WindowManager wm;
     private WindowManager.LayoutParams wmLp;
 
@@ -244,11 +243,6 @@ public class SmallMonitorView extends FrameLayout {
 
     public boolean isClosed() { return closed; }
 
-    public void applyPauseState() {
-        session.setPaused(userPaused);
-        invalidate();
-    }
-
     private float chromeScale(int w) {
         float ref = 500f * chromeBaseS;
         if (w >= ref) return chromeBaseS;
@@ -314,8 +308,7 @@ public class SmallMonitorView extends FrameLayout {
     }
 
     private RectF closeRect(float w, float s) { return new RectF(w - 46 * s, 3 * s, w - 6 * s, 43 * s); }
-    private RectF pauseRect(float w, float s) { return new RectF(w - 90 * s, 3 * s, w - 50 * s, 43 * s); }
-    private RectF fullRect(float w, float s) { return new RectF(w - 184 * s, 7 * s, w - 96 * s, 39 * s); }
+    private RectF fullRect(float w, float s) { return new RectF(w - 140 * s, 7 * s, w - 52 * s, 39 * s); }
     private boolean inResizeZone(float x, float y, float w, float h, float s) {
         return x >= w - 58 * s && y >= h - 58 * s;
     }
@@ -372,26 +365,9 @@ public class SmallMonitorView extends FrameLayout {
         // fps（空间足够时显示在全屏按钮左侧）
         String fpsTxt = String.format(java.util.Locale.US, "%d fps", Math.round(session.fps));
         float fpsW = Theme.text(12.5f * s, th.textSub, false).measureText(fpsTxt);
-        float fpsRight = w - 194 * s;
+        float fpsRight = w - 150 * s;
         if (fpsRight - fpsW > titleEnd + 10 * s) {
             c.drawText(fpsTxt, fpsRight - fpsW, 28.5f * s, Theme.text(12.5f * s, th.textSub, false));
-        }
-
-        // 暂停按钮
-        RectF pr = pauseRect(w, s);
-        c.drawCircle(pr.centerX(), pr.centerY(), 16 * s, Theme.paint(userPaused ? th.blue : 0x00000000));
-        c.drawCircle(pr.centerX(), pr.centerY(), 16 * s, Theme.stroke(th.glassBorder, 1.5f));
-        if (!userPaused) {
-            Paint p2 = Theme.paint(th.textSub);
-            c.drawRect(pr.centerX() - 4.5f * s, pr.centerY() - 5 * s, pr.centerX() - 1.8f * s, pr.centerY() + 5 * s, p2);
-            c.drawRect(pr.centerX() + 1.8f * s, pr.centerY() - 5 * s, pr.centerX() + 4.5f * s, pr.centerY() + 5 * s, p2);
-        } else {
-            android.graphics.Path tp = new android.graphics.Path();
-            tp.moveTo(pr.centerX() - 3.5f * s, pr.centerY() - 5.5f * s);
-            tp.lineTo(pr.centerX() + 5 * s, pr.centerY());
-            tp.lineTo(pr.centerX() - 3.5f * s, pr.centerY() + 5.5f * s);
-            tp.close();
-            c.drawPath(tp, Theme.paint(Color.WHITE));
         }
 
         // 全屏主按钮
@@ -510,9 +486,6 @@ public class SmallMonitorView extends FrameLayout {
                 if (!moved) {
                     if (closeRect(w, s).contains(x, y)) {
                         closeSelf();
-                    } else if (pauseRect(w, s).contains(x, y)) {
-                        userPaused = !userPaused;
-                        applyPauseState();
                     } else if (fullRect(w, s).contains(x, y)) {
                         openFullFromOverlay();
                     } else if (y >= 46 * s && y <= h - 40 * s) {

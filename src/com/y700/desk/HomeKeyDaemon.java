@@ -486,8 +486,10 @@ public class HomeKeyDaemon {
     }
 
     private static void onHouseDown(int rawCode, FileDescriptorHolder holder) {
-        // 全屏监视器内短按房子键：固定回平板 display 0（并关闭全屏监视器）
-        int displayId = isMonitorFull() ? 0 : resolveFocusedDisplayId();
+        // 全屏监视器内短按房子键：回到被监视外屏自己的主屏（外屏桌面切到前台），平板保持全屏预览不退出；
+        // 非全屏状态则回到当前焦点所在屏主屏。
+        int me = isMonitorFull() ? monitorExtId() : -1;
+        int displayId = me > 0 ? me : resolveFocusedDisplayId();
         System.out.println("house down code=" + rawCode + " -> target display " + displayId);
         execAsync("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN >/dev/null 2>&1");
         execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HOME_RESET --ei displayId " + displayId + " >/dev/null 2>&1");
