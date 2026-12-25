@@ -57,7 +57,8 @@ final class AppRepo {
 
     volatile List<Item> all = new ArrayList<>();
     volatile Map<String, Item> byPkg = new ConcurrentHashMap<>();
-    volatile List<Item> dock = new ArrayList<>();
+    private volatile List<Item> dockMain = new ArrayList<>();
+    private volatile List<Item> dockExt = new ArrayList<>();
     volatile boolean loading = false;
     private final List<String> defaultDockPkgs = new ArrayList<>();
 
@@ -161,7 +162,8 @@ final class AppRepo {
         byPkg = map;
         defaultDockPkgs.clear();
         for (Item it : dk) if (it.pkg != null) defaultDockPkgs.add(it.pkg);
-        refreshDock();
+        refreshDock(false);
+        refreshDock(true);
         main.post(new Runnable() {
             @Override public void run() { loadIconsInBackground(); }
         });
@@ -172,7 +174,8 @@ final class AppRepo {
         io.execute(new Runnable() {
             @Override public void run() {
                 List<Item> items = new ArrayList<>(all);
-                items.addAll(dock);
+                items.addAll(dockMain);
+                items.addAll(dockExt);
                 int n = 0;
                 for (Item it : items) {
                     if (iconCache.get(it.pkg) != null) continue;
@@ -274,11 +277,29 @@ final class AppRepo {
         return 4;
     }
 
-    List<Item> favorites() {
+    /** ext=false 平板主屏（沿用既有 favs/dock 键，兼容老数据）；ext=true 外接屏独立配置（extscr_* 前缀，与外屏 Dock 显隐开关 ext_dock 等既有键隔离）。 */
+    private static String key(String name, boolean ext) { return ext ? ("extscr_" + name) : name; }
+
+    List<Item> dock(boolean ext) { return ext ? dockExt : dockMain; }
+
+    List<Item> favorites(boolean ext) {
         SharedPreferences sp = Store.sp(ctx);
-        boolean userSet = sp.getBoolean("favs_user_set", false);
+        boolean userSet = sp.getBoolean(key("favs_user_set", ext), false);
         List<Item> out = new ArrayList<>();
         Map<String, Item> map = byPkg;
+        if (ext) {
+            // 外屏默认不预置常用（用户自己固定）；用户在外屏配置过则只读外屏自己的 favs，不跟随主屏
+            if (!userSet) return out;
+            String csv = sp.getString(key("favs", ext), "");
+            if (!csv.isEmpty()) {
+                for (String p : csv.split(",")) {
+                    if (p.isEmpty()) continue;
+                    Item it = map.get(p);
+                    if (it != null && !out.contains(it)) out.add(it);
+                }
+            }
+            return out;
+        }
         if (userSet) {
             String csv = sp.getString("favs", "");
             if (!csv.isEmpty()) {
@@ -290,7 +311,7 @@ final class AppRepo {
             }
             return out;
         }
-        // 用户未自定义前：每次动态计算默认常用并填满 10 格
+        // 主屏用户未自定义前：每次动态计算默认常用并填满 10 格
         for (String p : DEFAULT_PRIORITY) {
             Item it = map.get(p);
             if (it != null && !out.contains(it) && out.size() < 10) out.add(it);
@@ -329,16 +350,16 @@ final class AppRepo {
         return sb.toString();
     }
 
-    boolean isFavorite(String pkg) {
-        for (Item it : favorites()) if (it.pkg.equals(pkg)) return true;
+    boolean isFavorite(boolean ext, String pkg) {
+        for (Item it : favorites(ext)) if (it.pkg.equals(pkg)) return true;
         return false;
     }
 
-    void toggleFavorite(String pkg) {
-        List<String> favs = currentFavPkgs();
-        List<String> dk = currentDockPkgs();
-        if (favs.contains(pkg)) { favs.remove(pkg); persistBoth(favs, dk); }
-        else { placeApp(pkg, AREA_FAV, -1); }
+    void toggleFavorite(boolean ext, String pkg) {
+        List<String> favs = currentFavPkgs(ext);
+        List<String> dk = currentDockPkgs(ext);
+        if (favs.contains(pkg)) { favs.remove(pkg); persistBoth(ext, favs, dk); }
+        else { placeApp(ext, pkg, AREA_FAV, -1); }
     }
 
     private static String joinCsv(List<String> list) {
@@ -358,20 +379,21 @@ final class AppRepo {
         return out;
     }
 
-    private List<String> currentFavPkgs() {
+    private List<String> currentFavPkgs(boolean ext) {
         List<String> out = new ArrayList<>();
-        for (Item it : favorites()) out.add(it.pkg);
+        for (Item it : favorites(ext)) out.add(it.pkg);
         return out;
     }
 
-    private List<String> currentDockPkgs() {
+    private List<String> currentDockPkgs(boolean ext) {
         SharedPreferences sp = Store.sp(ctx);
         List<String> raw;
-        if (sp.getBoolean("dock_user_set", false)) {
-            raw = csvToPkgs(sp.getString("dock", ""));
+        if (sp.getBoolean(key("dock_user_set", ext), false)) {
+            raw = csvToPkgs(sp.getString(key("dock", ext), ""));
         } else {
             // 默认 Dock 与常用互斥：已被常用占用的应用不再重复出现在默认 Dock
-            Set<String> favSet = new HashSet<>(currentFavPkgs());
+            // （外屏默认常用为空，所以外屏默认 Dock 取完整默认 Dock 候选，独立于主屏用户配置）
+            Set<String> favSet = new HashSet<>(currentFavPkgs(ext));
             raw = new ArrayList<>();
             for (String p : defaultDockPkgs) if (!favSet.contains(p)) raw.add(p);
         }
@@ -381,39 +403,39 @@ final class AppRepo {
         return out;
     }
 
-    void refreshDock() {
+    void refreshDock(boolean ext) {
         List<Item> dl = new ArrayList<>();
-        for (String p : currentDockPkgs()) {
+        for (String p : currentDockPkgs(ext)) {
             Item it = byPkg.get(p);
             if (it != null) dl.add(it);
         }
-        dock = dl;
+        if (ext) dockExt = dl; else dockMain = dl;
     }
 
-    boolean isInDock(String pkg) {
+    boolean isInDock(boolean ext, String pkg) {
         if (pkg == null) return false;
-        for (Item it : dock) if (pkg.equals(it.pkg)) return true;
+        for (Item it : dock(ext)) if (pkg.equals(it.pkg)) return true;
         return false;
     }
 
-    private void persistBoth(List<String> favs, List<String> dk) {
+    private void persistBoth(boolean ext, List<String> favs, List<String> dk) {
         Store.sp(ctx).edit()
-                .putString("favs", joinCsv(favs)).putBoolean("favs_user_set", true)
-                .putString("dock", joinCsv(dk)).putBoolean("dock_user_set", true)
+                .putString(key("favs", ext), joinCsv(favs)).putBoolean(key("favs_user_set", ext), true)
+                .putString(key("dock", ext), joinCsv(dk)).putBoolean(key("dock_user_set", ext), true)
                 .apply();
-        refreshDock();
+        refreshDock(ext);
         notifyMain();
     }
 
     /** 将应用放到指定区（1=常用，2=Dock）的指定位置，自动从另一区移除，保证互斥。返回 false 表示目标已满未变更。 */
-    boolean placeApp(String pkg, int area, int insertIndex) {
+    boolean placeApp(boolean ext, String pkg, int area, int insertIndex) {
         if (pkg == null) return false;
-        List<String> favs = currentFavPkgs();
-        List<String> dk = currentDockPkgs();
+        List<String> favs = currentFavPkgs(ext);
+        List<String> dk = currentDockPkgs(ext);
         favs.remove(pkg);
         dk.remove(pkg);
         if (area == AREA_DOCK) {
-            // 列表尚未落盘，容量不足直接 return 即无任何副作用
+            // 列表尚未落盘，容量不足直接 return 即无任何副作用（外屏与主屏同样上限 MAX_DOCK）
             if (dk.size() >= MAX_DOCK) return false;
             int pos = insertIndex < 0 ? dk.size() : Math.max(0, Math.min(insertIndex, dk.size()));
             dk.add(pos, pkg);
@@ -422,19 +444,19 @@ final class AppRepo {
             int pos = insertIndex < 0 ? 0 : Math.max(0, Math.min(insertIndex, favs.size()));
             favs.add(pos, pkg);
         }
-        persistBoth(favs, dk);
+        persistBoth(ext, favs, dk);
         return true;
     }
 
-    void removeFromDock(String pkg) {
-        List<String> favs = currentFavPkgs();
-        List<String> dk = currentDockPkgs();
-        if (dk.remove(pkg)) persistBoth(favs, dk);
+    void removeFromDock(boolean ext, String pkg) {
+        List<String> favs = currentFavPkgs(ext);
+        List<String> dk = currentDockPkgs(ext);
+        if (dk.remove(pkg)) persistBoth(ext, favs, dk);
     }
 
-    void removeFromFav(String pkg) {
-        List<String> favs = currentFavPkgs();
-        List<String> dk = currentDockPkgs();
-        if (favs.remove(pkg)) persistBoth(favs, dk);
+    void removeFromFav(boolean ext, String pkg) {
+        List<String> favs = currentFavPkgs(ext);
+        List<String> dk = currentDockPkgs(ext);
+        if (favs.remove(pkg)) persistBoth(ext, favs, dk);
     }
 }

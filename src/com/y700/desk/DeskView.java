@@ -80,6 +80,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private static final float FAV_VIEW_W = 5 * FAV_COL_STRIDE - 20f;
     private static final float FAV_GRID_TOP = 360f;
     private static final float FAV_GRID_H = 2 * 168f + 14f;
+    // 外接屏「常用应用」区（独立配置）：1920×1080 画布，6 列 × 2 行、横向连续像素滑动，交互与主屏横屏一致
+    private static final float EXT_FAV_MARGIN = 110f;
+    private static final int EXT_FAV_VISIBLE_COLS = 6;
+    private static final float EXT_FAV_TOP = 392f;
+    private static final float EXT_FAV_CW = (1920f - 2f * EXT_FAV_MARGIN - (EXT_FAV_VISIBLE_COLS - 1) * 20f) / EXT_FAV_VISIBLE_COLS;
+    private static final float EXT_FAV_ROW_H = 176f;
+    private static final float EXT_FAV_GRID_H = 2f * EXT_FAV_ROW_H + 14f;
     private static final float TOUCH_SLOP = 14f;
     private static final float BACK_SWIPE_MIN_DX = 110f;
 
@@ -129,7 +136,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 longTouchFired = true;
                 // 首页长按：先弹菜单（松手可点菜单项）；若手指继续移动则自动收菜单转为拖拽
                 openCtxMenu(it);
-                if (!drawerOpen && popup == POP_CTX && !isExternal
+                if (!drawerOpen && popup == POP_CTX
                         && (downHit.kind == K_GRID || downHit.kind == K_DOCK)) {
                     holdMenuActive = true;
                 }
@@ -159,11 +166,24 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     void setExternalMode(boolean ext) {
         if (this.isExternal != ext) {
             this.isExternal = ext;
-            focusKey = ext ? "dock:0" : "grid:0";
+            focusKey = homeDefaultFocus();
             drawerOpen = false;
             popup = POP_NONE;
+            favCacheTime = 0;
+            favScroller.abortAnimation();
+            removeCallbacks(favAnimFrame);
+            favScrollX = 0f;
         }
     }
+
+    /** 首页默认焦点：主屏固定常用首项；外屏常用为空时落 Dock（有 Dock 项落第一项，否则落「全部应用」）。 */
+    private String homeDefaultFocus() {
+        if (!isExternal) return "grid:0";
+        if (!getFavsCached().isEmpty()) return "grid:0";
+        return repo.dock(true).isEmpty() ? "dock_all" : "dock:0";
+    }
+
+    private List<AppRepo.Item> currentDock() { return repo.dock(isExternal); }
 
     private void refreshTheme() {
         boolean dark = Store.dark(host);
@@ -192,7 +212,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         removeCallbacks(portFavAnimFrame);
         portFavScroll = 0f;
         popup = POP_NONE;
-        focusKey = isExternal ? "dock:0" : "grid:0";
+        focusKey = homeDefaultFocus();
         invalidate();
     }
 
@@ -335,7 +355,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private List<AppRepo.Item> getFavsCached() {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - favCacheTime > 2000) {
-            favCache = repo.favorites();
+            favCache = repo.favorites(isExternal);
             favCacheTime = now;
         }
         return favCache;
@@ -407,7 +427,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     /** 动态宽度 Dock：只画真实 Dock 应用 + 全部应用入口（K_ALLAPPS 独立类型，不与 dock 索引冲突）。 */
     private void drawHomeDock(Canvas c, List<Hit> hits, float dw, float dy0, float dockH) {
-        int n = repo.dock.size();
+        List<AppRepo.Item> dk = repo.dock(false);
+        int n = dk.size();
         float L = 24f, R = 108f, padR = 24f, FP = 114f;
         // 固定尾区宽度 = 竖线前偏移(18) + 两个固定槽(FP + R) + 右留白(padR)，加上左 L 后常量合计 264
         float fixedConst = 18f + FP + R + L + padR;
@@ -419,7 +440,6 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         float dx0 = (dw - dockW) / 2f;
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.paint(th.glass));
         rr(c, dx0, dy0, dockW, dockH, 34, Theme.stroke(th.glassBorder, 1.5f));
-        List<AppRepo.Item> dk = repo.dock;
         float slotY = dy0 + (dockH - 120f) / 2f + 10f;
         float itemX = dx0 + L;
         for (int i = 0; i < n; i++) {
@@ -611,13 +631,19 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         return mc.extDisplayId() >= 0 ? ("已连接 · " + s) : "未连接 · 点按设置有线投屏";
     }
 
+    /** 常用区横向滚动几何：平板横屏 5 列 / 外屏 6 列，均按「每列 2 个、连续像素滑动」排列。 */
+    private int favVisibleCols() { return isExternal ? EXT_FAV_VISIBLE_COLS : 5; }
+    private float favCw() { return isExternal ? EXT_FAV_CW : FAV_CW; }
+    private float favStride() { return favCw() + 20f; }
+    private float favViewW() { return favVisibleCols() * favStride() - 20f; }
+
     private int favTotalCols(int favCount) {
-        return Math.max(5, (favCount + 1) / 2);
+        return Math.max(favVisibleCols(), (favCount + 1) / 2);
     }
 
     private float favMaxScrollX() {
-        float contentW = (favTotalCols(getFavsCached().size()) - 1) * FAV_COL_STRIDE + FAV_CW;
-        return Math.max(0f, contentW - FAV_VIEW_W);
+        float contentW = (favTotalCols(getFavsCached().size()) - 1) * favStride() + favCw();
+        return Math.max(0f, contentW - favViewW());
     }
 
     private void setFavScrollPx(float v) {
@@ -635,9 +661,9 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     }
 
     private void ensureFavColVisible(int col) {
-        float colLeft = col * FAV_COL_STRIDE, colRight = colLeft + FAV_CW;
+        float colLeft = col * favStride(), colRight = colLeft + favCw();
         if (favScrollX > colLeft) animateFavScrollTo(colLeft);
-        else if (favScrollX + FAV_VIEW_W < colRight) animateFavScrollTo(colRight - FAV_VIEW_W);
+        else if (favScrollX + favViewW() < colRight) animateFavScrollTo(colRight - favViewW());
     }
 
     private final Runnable favAnimFrame = new Runnable() {
@@ -697,11 +723,16 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     // ==================== 外屏桌面 ====================
     private void drawExternal(Canvas c, List<Hit> hits) {
         float dw = 1920f, dh = 1080f;
+        favDropZone.setEmpty();
+        dockDropZone.setEmpty();
         Calendar cal = Calendar.getInstance();
         c.drawText(tf.format(cal.getTime()), 110, 218, Theme.text(128f, th.textMain, false));
         String date = (cal.get(Calendar.MONTH) + 1) + "月" + cal.get(Calendar.DAY_OF_MONTH) + "日  " + WEEK[cal.get(Calendar.DAY_OF_WEEK) - 1];
         String ctrlSub = (tracker.hasAny() && !tracker.touchMode) ? (isControlledScreen() ? "  ·  手柄/遥控操控中" : "  ·  手柄/遥控在平板") : "";
         c.drawText(date + "  ·  扩展桌面" + ctrlSub, 110, 274, Theme.text(32f, th.textSub, false));
+
+        // 外屏独立的常用应用区（ext_favs），与主屏常用互不影响
+        drawExtFavs(c, hits);
 
         boolean extDockOn = Store.extDock(host);
         float dockH = 146f, dockTop = dh - 48 - dockH;
@@ -716,6 +747,66 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         }
     }
 
+    /** 外屏「常用应用」区：独立配置（ext_favs，默认空），6 列 × 2 行横向连续像素滑动，与主屏横屏交互一致。 */
+    private void drawExtFavs(Canvas c, List<Hit> hits) {
+        float dw = designW();
+        List<AppRepo.Item> favs = getFavsCached();
+        c.drawText("常用应用", 110, 360, Theme.text(24f, th.textMain, true));
+        c.drawText(isControlledScreen() ? "方向键移动焦点 · 左右滑翻页 · 长按应用固定到常用或拖到 Dock" : "左右滑动切换常用应用",
+                226, 359, Theme.text(17f, th.textFaint, false));
+
+        float gx = EXT_FAV_MARGIN, gy = EXT_FAV_TOP, viewW = favViewW(), gridH = EXT_FAV_GRID_H;
+        if (favs.isEmpty()) {
+            // 默认空态：给一条虚线提示；仍保留整块投放热区，便于从 Dock 直接拖入固定到常用
+            favDropZone.set(gx - 8f, gy - 12f, gx + viewW + 8f, gy + gridH + 12f);
+            float h = 150f, y = gy + (gridH - h) / 2f;
+            rr(c, gx, y, viewW, h, 26f, Theme.paint(withAlpha(th.blue, 0x0D)));
+            Paint dp = Theme.stroke(withAlpha(th.blue, 0x88), 2f);
+            dp.setPathEffect(new DashPathEffect(new float[]{10f, 8f}, 0));
+            rr(c, gx, y, viewW, h, 26f, dp);
+            drawCenteredText(c, "常用区为空 · 长按应用可固定到常用，或从 Dock 拖到这里", gx + viewW / 2f, y + h / 2f + 7f, 20f, th.textSub, false, viewW - 40f);
+            return;
+        }
+
+        setFavScrollPx(favScrollX);
+        float stride = favStride(), cw = favCw(), ch = EXT_FAV_ROW_H;
+        int visCols = favVisibleCols();
+        int totalCols = favTotalCols(favs.size());
+        int totalPages = Math.max(1, (totalCols + visCols - 1) / visCols);
+        if (totalPages > 1) {
+            int curPage = Math.min(totalPages - 1, (int) Math.round(favScrollX / stride) / visCols);
+            float dotAreaW = totalPages * 14f + 12f, dotX = dw - 110f - dotAreaW, dotY = 346f;
+            for (int p = 0; p < totalPages; p++) {
+                if (p == curPage) rr(c, dotX + p * 14f, dotY - 3f, 22f, 6f, 3f, Theme.paint(th.blue));
+                else c.drawCircle(dotX + p * 14f + 4f, dotY, 3.2f, Theme.paint(th.textFaint));
+            }
+        }
+
+        c.save();
+        c.clipRect(gx, gy - 8f, gx + viewW, gy + gridH + 8f);
+        int firstVisCol = (int) Math.floor(favScrollX / stride);
+        float xOff = favScrollX - firstVisCol * stride;
+        for (int vc = 0; vc < totalCols - firstVisCol; vc++) {
+            float x = gx + vc * stride - xOff;
+            if (x > gx + viewW) break;
+            int col = firstVisCol + vc;
+            for (int row = 0; row < 2; row++) {
+                int idx = col * 2 + row;
+                if (idx >= favs.size()) continue;
+                AppRepo.Item it = favs.get(idx);
+                float y = gy + row * (ch + 14f), icx = x + cw / 2f;
+                drawAppIcon(c, it, icx - 46, y + 12, 92, 25);
+                drawCenteredText(c, it.label, icx, y + 152, 20, th.textMain, false, cw - 16);
+                float hl = Math.max(x, gx), hr = Math.min(x + cw, gx + viewW);
+                if (hr - hl > cw * 0.4f) {
+                    hits.add(new Hit(hl, y, hr - hl, ch, icx - 80, y, 164, ch - 4, "grid:" + idx, K_GRID));
+                }
+            }
+        }
+        c.restore();
+        favDropZone.set(gx - 8f, gy - 12f, gx + viewW + 8f, gy + gridH + 12f);
+    }
+
     private String standbyMessage(boolean onExternal) {
         boolean gp = tracker.activeType == InputTracker.GAMEPAD;
         String keyTip = gp ? "按 Select" : "长按 ≡ 菜单键";
@@ -723,16 +814,15 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         return "手柄/遥控正在操控外屏  ·  " + keyTip + " 切回平板桌面";
     }
 
-    /** 外屏 Dock 当前阶段与主屏 Dock 完全同步（同一 repo.dock 数据源 + 相同固定尾区）；后续若需外屏独立配置再单独拆数据源。 */
+    /** 外屏 Dock：使用外屏独立配置（ext_dock），尾区只有「分隔线 + 全部应用」；桌面设置只在平板主 App 提供。 */
     private void drawExtDock(Canvas c, List<Hit> hits, float dw, float dockTop, float dockH) {
-        List<AppRepo.Item> dk = repo.dock;
+        List<AppRepo.Item> dk = repo.dock(true);
         int n = dk.size();
         float padL = 32f, padR = 28f, slotMax = 140f, slotMin = 96f;
-        float slot = n > 0 ? Math.min(slotMax, Math.max(slotMin, (dw - 380f - padL - padR) / (n + 2f))) : slotMax;
+        float slot = n > 0 ? Math.min(slotMax, Math.max(slotMin, (dw - 380f - padL - padR) / (n + 1f))) : slotMax;
         float sepOffset = padL + n * slot + 14f;
         float fix1Off = sepOffset + 14f;
-        float fix2Off = fix1Off + slot;
-        float dockW = fix2Off + slot + padR;
+        float dockW = fix1Off + slot + padR;
         float dx0 = (dw - dockW) / 2f;
         rr(c, dx0, dockTop, dockW, dockH, 40, Theme.paint(th.glass));
         rr(c, dx0, dockTop, dockW, dockH, 40, Theme.stroke(th.glassBorder, 1.5f));
@@ -744,11 +834,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             itemX += slot;
         }
         c.drawRect(dx0 + sepOffset, dockTop + 32, dx0 + sepOffset + 1.5f, dockTop + dockH - 32, Theme.paint(th.glassBorder));
-        float fix1X = dx0 + fix1Off, fix2X = dx0 + fix2Off;
+        float fix1X = dx0 + fix1Off;
         drawExtDockItem(c, "全部应用", null, "allapps", fix1X, dockTop, slot);
         hits.add(new Hit(fix1X, dockTop + 6, slot, dockH - 12, fix1X + 8, dockTop + 8, slot - 16, dockH - 16, "dock_all", K_ALLAPPS));
-        drawExtDockItem(c, "桌面设置", null, "settings", fix2X, dockTop, slot);
-        hits.add(new Hit(fix2X, dockTop + 6, slot, dockH - 12, fix2X + 8, dockTop + 8, slot - 16, dockH - 16, "dock_settings", K_SETTINGS));
+        dockDropZone.set(dx0 - 12f, dockTop - 12f, dx0 + dockW + 12f, dockTop + dockH + 12f);
     }
 
     private void drawExtDockItem(Canvas c, String label, AppRepo.Item it, String customGlyph, float x, float y, float w) {
@@ -818,7 +907,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         Set<String> favPkgs = new HashSet<>();
         for (AppRepo.Item f : getFavsCached()) favPkgs.add(f.pkg);
         Set<String> dockPkgs = new HashSet<>();
-        for (AppRepo.Item d : repo.dock) dockPkgs.add(d.pkg);
+        for (AppRepo.Item d : currentDock()) dockPkgs.add(d.pkg);
 
         // 像素级连续滚动：横屏 8 列、竖屏 4 列；已固定到首页常用的显示小钉角标
         int dcols = drawerCols();
@@ -951,11 +1040,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if (gp) {
             items.add(new HItem("A", "打开"));
             items.add(new HItem("Y", "全部应用"));
-            items.add(new HItem("X", "切换模式"));
             items.add(new HItem("Select", "切回平板"));
         } else {
             items.add(new HItem("OK", "打开"));
-            items.add(new HItem("RMENU", "菜单"));
+            items.add(new HItem("PLAIN", "长按OK 应用菜单"));
             items.add(new HItem("PLAIN", "长按≡ 切回平板"));
         }
         drawHintItems(c, items, cx, y, true);
@@ -1187,11 +1275,12 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if (ctxItem == null) { popup = POP_NONE; return; }
         boolean hasExt = mc.extDisplayId() > 0;
         String pkg = ctxItem.pkg;
-        boolean inFav = repo.isFavorite(pkg);
-        boolean inDock = repo.isInDock(pkg);
+        // 归属按当前所在屏读取独立配置：外屏只看 ext_favs/ext_dock，主屏只看 favs/dock
+        boolean inFav = repo.isFavorite(isExternal, pkg);
+        boolean inDock = repo.isInDock(isExternal, pkg);
         List<String[]> items = new ArrayList<>();
         items.add(new String[]{"打开应用", "ctx:open"});
-        if (hasExt) items.add(new String[]{"在外接屏全屏打开", "ctx:ext"});
+        if (hasExt && !isExternal) items.add(new String[]{"在外接屏全屏打开", "ctx:ext"});
         // Dock 与首页常用互斥：固定到另一处会自动从原处移走
         if (inFav) {
             items.add(new String[]{"固定到 Dock", "ctx:to_dock"});
@@ -1266,7 +1355,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 resetDrawerScroll();
                 toast("已切换分类：" + CATS[drawerCat]);
                 invalidate();
-            } else openSettings();
+            } else if (!isExternal) {
+                // 外屏不提供任何桌面设置入口：所有配置（主题/默认桌面/外屏 Dock 开关等）只在平板主 App 里做
+                openSettings();
+            }
             return;
         }
         if ("y".equals(action)) {
@@ -1378,26 +1470,30 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             if (ctxItem == null) { closePopup(); return; }
             String k = ma.substring(4);
             AppRepo.Item it = ctxItem;
-            if ("open".equals(k)) { closePopup(); launchItem(it); }
+            if ("open".equals(k)) {
+                closePopup();
+                if (isExternal) launchItemOnExt(it, host.getWindowManager().getDefaultDisplay().getDisplayId());
+                else launchItem(it);
+            }
             else if ("ext".equals(k)) { closePopup(); launchItemOnExt(it, mc.extDisplayId()); }
             else if ("to_fav".equals(k)) {
                 closePopup();
-                repo.placeApp(it.pkg, AppRepo.AREA_FAV, -1);
+                boolean ok = repo.placeApp(isExternal, it.pkg, AppRepo.AREA_FAV, -1);
                 favCacheTime = 0;
-                toast("已固定到常用应用");
+                toast(ok ? "已固定到常用应用" : "固定失败");
             } else if ("to_dock".equals(k)) {
                 closePopup();
-                boolean ok = repo.placeApp(it.pkg, AppRepo.AREA_DOCK, -1);
+                boolean ok = repo.placeApp(isExternal, it.pkg, AppRepo.AREA_DOCK, -1);
                 favCacheTime = 0;
                 toast(ok ? "已固定到 Dock" : "Dock 已满（最多 " + AppRepo.MAX_DOCK + " 个），请先移出一些应用");
             } else if ("fav_remove".equals(k)) {
                 closePopup();
-                repo.removeFromFav(it.pkg);
+                repo.removeFromFav(isExternal, it.pkg);
                 favCacheTime = 0;
                 toast("已移出常用应用");
             } else if ("dock_remove".equals(k)) {
                 closePopup();
-                repo.removeFromDock(it.pkg);
+                repo.removeFromDock(isExternal, it.pkg);
                 favCacheTime = 0;
                 toast("已移出 Dock");
             } else if ("info".equals(k)) { closePopup(); openAppDetails(it.pkg); }
@@ -1430,7 +1526,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     void closePopup() {
         popup = POP_NONE;
         restoreConfirmUntil = 0;
-        focusKey = savedFocusKey != null ? savedFocusKey : (isExternal ? "dock:0" : "grid:0");
+        focusKey = savedFocusKey != null ? savedFocusKey : homeDefaultFocus();
         invalidate();
     }
 
@@ -1438,7 +1534,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         drawerOpen = false;
         resetDrawerScroll();
         focusKey = (savedFocusKey != null && !savedFocusKey.startsWith("drawer:"))
-                ? savedFocusKey : (isExternal ? "dock:0" : "grid:0");
+                ? savedFocusKey : homeDefaultFocus();
         invalidate();
     }
 
@@ -1461,7 +1557,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             }
         }
 
-        if (!isExternal && !isPortrait() && popup == POP_NONE && focusKey.startsWith("grid:")) {
+        if (!isPortrait() && popup == POP_NONE && focusKey.startsWith("grid:")) {
+            // 平板横屏与外屏共用：每列 2 个，左右跨列、上下行内移动（外屏常用区与主屏横屏一致）
             List<AppRepo.Item> fl = getFavsCached();
             int idx = Integer.parseInt(focusKey.substring(5));
             if ("right".equals(dir) && idx + 2 < fl.size()) {
@@ -1542,7 +1639,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 break;
             case K_DOCK: {
                 int i = Integer.parseInt(h.key.substring(h.key.indexOf(':') + 1));
-                List<AppRepo.Item> dk = repo.dock;
+                List<AppRepo.Item> dk = currentDock();
                 if (i >= 0 && i < dk.size()) {
                     AppRepo.Item it = dk.get(i);
                     if (isExternal) launchItemOnExt(it, host.getWindowManager().getDefaultDisplay().getDisplayId());
@@ -1640,12 +1737,12 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if (targetArea == AppRepo.AREA_DOCK && bestD > 400 * 400) targetIdx = -1;
 
         // 同列表内移动时，先移除自身再插入会导致后面的索引前移 1 位
-        List<AppRepo.Item> curList = targetArea == AppRepo.AREA_DOCK ? repo.dock : getFavsCached();
+        List<AppRepo.Item> curList = targetArea == AppRepo.AREA_DOCK ? currentDock() : getFavsCached();
         int origIdx = -1;
         for (int i = 0; i < curList.size(); i++) if (curList.get(i).pkg.equals(dragItem.pkg)) { origIdx = i; break; }
         if (targetIdx >= 0 && origIdx >= 0 && origIdx < targetIdx) targetIdx--;
 
-        boolean ok = repo.placeApp(dragItem.pkg, targetArea, targetIdx);
+        boolean ok = repo.placeApp(isExternal, dragItem.pkg, targetArea, targetIdx);
         favCacheTime = 0;
         if (!ok) toast("Dock 已满（最多 " + AppRepo.MAX_DOCK + " 个），请先移出一些应用");
         else toast(targetArea == AppRepo.AREA_DOCK ? "已放入 Dock" : "已放入常用");
@@ -1660,7 +1757,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 List<AppRepo.Item> l = filterApps();
                 if (idx < l.size()) return l.get(idx);
             }
-            if (h.kind == K_DOCK && idx >= 0 && idx < repo.dock.size()) return repo.dock.get(idx);
+            if (h.kind == K_DOCK && idx >= 0 && idx < currentDock().size()) return currentDock().get(idx);
         } catch (Throwable ignored) { }
         return null;
     }
@@ -1750,7 +1847,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             velTracker = VelocityTracker.obtain();
             velTracker.addMovement(ev);
             h.removeCallbacks(touchLongTask);
-            boolean homeDraggable = !drawerOpen && popup == POP_NONE && !isExternal && downHit != null
+            boolean homeDraggable = !drawerOpen && popup == POP_NONE && downHit != null
                     && (downHit.kind == K_GRID || downHit.kind == K_DOCK);
             if (downHit != null && itemForHit(downHit) != null) h.postDelayed(touchLongTask, homeDraggable ? 440 : 600);
             invalidate();
@@ -1798,9 +1895,9 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                     lastTouchY = y;
                     lastTouchX = x;
                     h.removeCallbacks(touchLongTask);
-                } else if (!drawerOpen && popup == POP_NONE && !isExternal && !isPortrait()
+                } else if (!drawerOpen && popup == POP_NONE && !isPortrait()
                         && Math.abs(dx) > TOUCH_SLOP && Math.abs(dx) > Math.abs(dy)) {
-                    // 横屏首页常用应用左右横向滑动
+                    // 横屏与扩展屏首页常用应用左右横向滑动
                     touchAxis = 3;
                     lastTouchX = x;
                     h.removeCallbacks(touchLongTask);
