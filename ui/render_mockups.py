@@ -26,6 +26,10 @@ TARGETS = [
     ("08_remote_and_gamepad_keys.png", "mode=remap&theme=light&device=gamepad", (1920, 1340)),
     ("09_ext_handoff_gamepad.png", "mode=handoff&theme=light&device=gamepad", (1920, 1620)),
     ("10_ext_handoff_remote.png", "mode=handoff&theme=light&device=remote", (1920, 1620)),
+    ("11_taskbar_light.png", "mode=taskbar&theme=light&device=remote&tbIdx=2&tbFocus=task", (1920, 1080)),
+    ("12_taskbar_dark.png", "mode=taskbar&theme=dark&device=remote&tbIdx=2&tbFocus=task", (1920, 1080)),
+    ("13_taskbar_action_light.png", "mode=taskbar&theme=light&device=remote&tbIdx=2&tbFocus=action&tbActionIdx=3", (1920, 1080)),
+    ("14_taskbar_confirm_light.png", "mode=taskbar&theme=light&device=remote&tbIdx=2&confirm=1", (1920, 1080)),
 ]
 
 

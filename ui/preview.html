@@ -131,6 +131,84 @@
   .drawer .app-name { margin-top: 8px; font-size: 15px; }
   .drawer-bottom { display: flex; justify-content: center; padding-top: 8px; }
 
+  /* ===== 任务栏（长按房子键呼出：运行中任务 + 系统资源 + 情境提示条） ===== */
+  .tb-screen { width: 1920px; height: 1080px; }
+  .tb-backdrop { position: absolute; inset: 0; z-index: 3; background: rgba(10,22,46,0.46); }
+  .dark .tb-backdrop { background: rgba(4,10,24,0.58); }
+  .tb-panel { position: absolute; left: 150px; top: 58px; width: 1620px; z-index: 6; border-radius: 44px; background: var(--glass-strong); border: 1px solid var(--glass-border); padding: 40px 54px 38px; box-shadow: 0 34px 90px rgba(8,22,55,0.38); display: flex; flex-direction: column; gap: 20px; }
+  .tb-head { display: flex; align-items: center; justify-content: space-between; }
+  .tb-title-wrap { display: flex; align-items: center; gap: 20px; }
+  .tb-logo { width: 66px; height: 66px; border-radius: 20px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; }
+  .tb-title { font-size: 42px; font-weight: 700; color: var(--text-main); letter-spacing: 1px; line-height: 1.08; }
+  .tb-sub { font-size: 19px; color: var(--text-sub); margin-top: 5px; }
+  .tb-head-right { display: flex; align-items: center; gap: 14px; }
+  .tb-chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 18px; font-weight: 600; border: 1px solid var(--glass-border); white-space: nowrap; }
+  .dark .tb-chip { color: #9ccaff; }
+  .tb-clean { display: inline-flex; align-items: center; gap: 10px; padding: 8px 18px 8px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-sub); font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .tb-clean .keycap { min-width: 28px; height: 28px; }
+  .tb-res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .tb-res-card { border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); padding: 16px 22px; display: flex; flex-direction: column; gap: 7px; }
+  .tb-res-top { display: flex; align-items: center; gap: 10px; font-size: 17px; color: var(--text-sub); font-weight: 500; }
+  .tb-res-ico { width: 30px; height: 30px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .tb-res-val { font-size: 32px; font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .tb-res-val small { font-size: 17px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
+  .tb-res-foot { display: flex; align-items: center; gap: 12px; }
+  .tb-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--blue-soft); overflow: hidden; }
+  .tb-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #58a6ff, var(--blue)); }
+  .tb-bar.warn i { background: linear-gradient(90deg, #ffb648, #f97316); }
+  .tb-res-sub { font-size: 14px; color: var(--text-faint); white-space: nowrap; }
+  .tb-sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2px; }
+  .tb-sec-title { font-size: 23px; font-weight: 700; color: var(--text-main); display: flex; align-items: baseline; gap: 10px; }
+  .tb-sec-title span { font-size: 16px; font-weight: 400; color: var(--text-faint); }
+  .tb-sec-hint { font-size: 16px; color: var(--text-faint); }
+  .tb-tasks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+  .tb-card { position: relative; border-radius: 24px; background: var(--glass); border: 1.5px solid var(--glass-border); padding: 18px 18px 16px; display: flex; flex-direction: column; min-height: 244px; }
+  .tb-card.focused { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 16px 36px var(--blue-glow); transform: translateY(-4px); }
+  .tb-card.selected { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 8px 24px var(--blue-glow); }
+  .tb-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .tb-card .icon-squircle { width: 62px; height: 62px; border-radius: 18px; box-shadow: 0 6px 16px rgba(20,45,95,0.14); }
+  .tb-card .icon-squircle svg { width: 36px; height: 36px; }
+  .tb-card-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .tb-card-cur { font-size: 13px; font-weight: 700; color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-card-cur { color: #9ccaff; }
+  .tb-screen-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--blue-soft); color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-screen-chip { color: #9ccaff; }
+  .tb-screen-chip.tab { background: rgba(13,148,136,0.13); color: #0d9488; }
+  .dark .tb-screen-chip.tab { background: rgba(13,148,136,0.22); color: #5bd6c8; }
+  .tb-card-name { margin-top: 14px; font-size: 22px; font-weight: 700; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-page { margin-top: 5px; font-size: 15px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-usage { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--glass-border); display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--text-faint); }
+  .tb-card-usage b { color: var(--text-main); font-weight: 600; margin-left: 3px; }
+  .tb-actions { border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-border); padding: 14px 20px; display: flex; align-items: center; gap: 18px; }
+  .tb-actions-label { font-size: 17px; color: var(--text-sub); white-space: nowrap; }
+  .tb-actions-label b { color: var(--text-main); font-weight: 700; }
+  .tb-actions-row { flex: 1; display: flex; align-items: center; gap: 12px; }
+  .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 15px 22px; border-radius: 18px; font-size: 18px; font-weight: 600; color: var(--text-main); background: var(--glass-strong); border: 1.5px solid var(--glass-border); white-space: nowrap; position: relative; }
+  .tb-btn.primary { background: var(--blue); color: #fff; border-color: transparent; box-shadow: 0 8px 22px var(--blue-glow); }
+  .tb-btn.danger { color: #dc3d43; border-color: rgba(220,61,67,0.28); background: rgba(220,61,67,0.07); }
+  .dark .tb-btn.danger { color: #ff8f93; background: rgba(220,61,67,0.14); border-color: rgba(255,143,147,0.28); }
+  .tb-btn.focused { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 12px 28px var(--blue-glow); transform: translateY(-2px); }
+  .tb-btn.primary.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px var(--blue), 0 14px 30px var(--blue-glow); }
+  .tb-btn.danger.focused { border-color: #dc3d43; box-shadow: 0 0 0 3px rgba(220,61,67,0.35), 0 12px 28px rgba(220,61,67,0.20); }
+  .tb-cur-tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .tb-cur-tag { color: #9ccaff; }
+  .tb-hint-wrap { position: absolute; left: 0; right: 0; bottom: 40px; z-index: 7; display: flex; justify-content: center; }
+  .tb-screen .hint-bar { font-size: 18px; padding: 11px 32px; gap: 30px; }
+  .tb-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .tb-screen .keycap.pill { font-size: 14px; }
+  .tb-screen .keycap.okcap { font-size: 11.5px; }
+  .tb-screen .keycap svg { width: 17px; height: 17px; }
+  .tb-modal-mask { position: absolute; inset: 0; z-index: 40; background: rgba(6,14,30,0.50); display: flex; align-items: center; justify-content: center; }
+  .tb-modal { width: 760px; border-radius: 36px; background: #f9fbff; border: 1px solid var(--glass-border); box-shadow: 0 30px 80px rgba(5,15,40,0.45); padding: 40px 44px 34px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .dark .tb-modal { background: #152a4b; }
+  .tb-modal-ico { width: 76px; height: 76px; border-radius: 50%; background: rgba(220,61,67,0.10); color: #dc3d43; display: flex; align-items: center; justify-content: center; }
+  .tb-modal-title { margin-top: 18px; font-size: 30px; font-weight: 700; color: var(--text-main); }
+  .tb-modal-desc { margin-top: 10px; font-size: 18px; color: var(--text-sub); line-height: 1.5; }
+  .tb-modal-btns { margin-top: 28px; display: flex; gap: 16px; }
+  .tb-modal-btns .tb-btn { min-width: 200px; padding: 16px 28px; font-size: 19px; }
+  .tb-modal-btns .tb-btn.danger-solid { background: #de3f45; color: #fff; border-color: transparent; box-shadow: 0 8px 22px rgba(222,63,69,0.28); }
+  .tb-modal-btns .tb-btn.danger-solid.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px #de3f45, 0 14px 30px rgba(222,63,69,0.30); }
+
   .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: rgba(18,30,55,0.90); color: #fff; padding: 12px 26px; border-radius: 999px; font-size: 16px; z-index: 200; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
 
   .ext-screen { width: 1920px; height: 1080px; }
@@ -187,6 +265,7 @@
     <button data-mode="overview">双屏总览</button>
     <button data-mode="remap">手柄/遥控器键位图</button>
     <button data-mode="handoff">操控转移对比</button>
+    <button data-mode="taskbar">任务栏（长按房子键）</button>
   </div>
   <div class="sep"></div>
   <div class="grp" id="grp-theme">
@@ -291,7 +370,8 @@ const DOCK_APPS = [
 const state = {
   mode: 'daily', theme: 'light', device: 'gamepad',
   drawer: false, extDock: true, extConnected: false, controlTarget: 'ext',
-  focusIdx: 1, zone: 'grid', catIdx: 0
+  focusIdx: 1, zone: 'grid', catIdx: 0,
+  tbIdx: 2, tbFocus: 'task', tbActionIdx: 0, tbConfirm: false, tbModalIdx: 0
 };
 
 function switchBadge() {
@@ -758,11 +838,173 @@ function renderOverview() {
   </div>`;
 }
 
+/* ================= 任务栏（长按房子键呼出） ================= */
+const TB_TASKS = [
+  { app: { name: '哔哩哔哩HD', icon: 'bili', bg: 'linear-gradient(145deg,#ff8fc7,#fb5ca4)', fg: '#fff' }, page: '正在播放 · 视频详情页', screen: 'ext', current: true, mem: '1.6 GB', cpu: '12%' },
+  { app: { name: 'Via', icon: 'browser', bg: 'linear-gradient(145deg,#56b8ff,#2582ff)', fg: '#fff' }, page: '浏览器 · 网页标签', screen: 'tab', mem: '420 MB', cpu: '3%' },
+  { app: { name: '视界 MPV TV', icon: 'mpv', bg: 'linear-gradient(145deg,#3b4c6b,#1e2a44)', fg: '#64d2ff' }, page: '正在播放 · 本地视频', screen: 'ext', mem: '680 MB', cpu: '8%' },
+  { app: { name: '图库', icon: 'gallery', bg: 'linear-gradient(145deg,#ffb46b,#f67845)', fg: '#fff' }, page: '照片浏览', screen: 'tab', mem: '260 MB', cpu: '1%' },
+  { app: { name: '设置', icon: 'settings', bg: 'linear-gradient(145deg,#8e9bb3,#5d6b85)', fg: '#fff' }, page: '系统设置', screen: 'tab', mem: '190 MB', cpu: '0%' },
+];
+const TB_RES_ICONS = {
+  cpu: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg>`,
+  mem: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="10" rx="2.5"/><path d="M7 17v3M12 17v3M17 17v3M7.5 11h2M11 11h2M14.5 11h2"/></svg>`,
+  disk: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>`,
+  bat: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><rect x="5" y="10" width="10" height="4" rx="1" fill="currentColor" stroke="none"/><path d="M21.5 10.5v3"/></svg>`
+};
+
+function tbHint(focus, dev) {
+  if (dev === 'none') return '';
+  const g = dev === 'gamepad';
+  const ok = g ? '<span class="keycap">A</span>' : rmBadge('ok');
+  const back = g ? '<span class="keycap">B</span>' : rmBadge('back');
+  const menuKey = g ? '<span class="keycap pill">Start</span>' : rmBadge('menu');
+  if (focus === 'action') return `<div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择操作</span><span class="hint-item">${ok}确认</span><span class="hint-item"><span class="keycap">↑</span>返回任务</span><span class="hint-item">${back}关闭任务栏</span></div>`;
+  if (focus === 'modal') return `<div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择</span><span class="hint-item">${ok}确认</span><span class="hint-item">${back}取消</span></div>`;
+  return `<div class="hint-bar"><span class="hint-item"><span class="keycap pill">方向键</span>选择任务</span><span class="hint-item">${ok}打开并置前</span><span class="hint-item"><span class="keycap">↓</span>任务操作</span><span class="hint-item">${menuKey}清理全部</span><span class="hint-item">${back}关闭</span></div>`;
+}
+
+function renderTaskbar(opts = {}) {
+  const theme = opts.theme || state.theme;
+  const dev = opts.device || state.device;
+  const idx = state.tbIdx, tf = state.tbFocus, ai = state.tbActionIdx;
+  const confirm = state.tbConfirm, mi = state.tbModalIdx;
+  const fTask = TB_TASKS[idx];
+  const isLight = theme === 'light';
+  const res = [
+    { label: 'CPU 使用率', icon: 'cpu', val: '18', unit: '%', sub: '8 核 · 1 秒采样', pct: 18 },
+    { label: '内存占用', icon: 'mem', val: '7.4', unit: '/ 12 GB', sub: '可用 4.6 GB', pct: 62 },
+    { label: '存储空间', icon: 'disk', val: '132', unit: '/ 256 GB', sub: '可用 124 GB', pct: 52 },
+    { label: '电池电量', icon: 'bat', val: '80', unit: '%', sub: '温度 38°C · 未充电', pct: 80 },
+  ].map(r => `
+    <div class="tb-res-card">
+      <div class="tb-res-top"><span class="tb-res-ico">${TB_RES_ICONS[r.icon]}</span>${r.label}</div>
+      <div class="tb-res-val">${r.val}<small>${r.unit}</small></div>
+      <div class="tb-res-foot"><div class="tb-bar"><i style="width:${r.pct}%"></i></div><span class="tb-res-sub">${r.sub}</span></div>
+    </div>`).join('');
+  const cards = TB_TASKS.map((t, i) => `
+    <div class="tb-card focusable ${tf === 'task' && i === idx ? 'focused' : (tf === 'action' && i === idx ? 'selected' : '')}" data-kind="task" data-zone="tbtask" data-idx="${i}" data-name="${t.app.name}">
+      <div class="tb-card-top">${iconSvg(t.app)}<div class="tb-card-tags">${t.current ? '<span class="tb-card-cur">● 当前前台</span>' : ''}<span class="tb-screen-chip ${t.screen === 'tab' ? 'tab' : ''}">${t.screen === 'ext' ? '外接屏' : '平板'}</span></div></div>
+      <div class="tb-card-name">${t.app.name}</div>
+      <div class="tb-card-page">${t.page}</div>
+      <div class="tb-card-usage"><span>内存<b>${t.mem}</b></span><span>CPU<b>${t.cpu}</b></span></div>
+    </div>`).join('');
+  const btns = [
+    { label: '打开并置前', cls: 'primary' },
+    { label: '投到主屏', cls: '', cur: fTask.screen === 'tab' },
+    { label: '投到副屏', cls: '', cur: fTask.screen === 'ext' },
+    { label: '关闭应用', cls: 'danger' },
+  ].map((b, i) => `<div class="tb-btn ${b.cls} ${tf === 'action' && i === ai ? 'focused' : ''}" data-kind="tbact" data-zone="tbact" data-idx="${i}" data-name="${b.label}"><span>${b.label}</span>${b.cur ? '<span class="tb-cur-tag">当前</span>' : ''}</div>`).join('');
+  const modal = !confirm ? '' : `
+    <div class="tb-modal-mask">
+      <div class="tb-modal">
+        <div class="tb-modal-ico"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l9.6 16.5H2.4z"/><path d="M12 9.5V14"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor" stroke="none"/></svg></div>
+        <div class="tb-modal-title">清理全部后台任务？</div>
+        <div class="tb-modal-desc">将关闭 ${TB_TASKS.length} 个运行中任务，正在播放的任务也会被关闭；<br>桌面本身不受影响。</div>
+        <div class="tb-modal-btns">
+          <div class="tb-btn focusable ${mi === 0 ? 'focused' : ''}" data-kind="tbmodal" data-zone="tbmodal" data-idx="0" data-name="取消">取消</div>
+          <div class="tb-btn danger-solid focusable ${mi === 1 ? 'focused' : ''}" data-kind="tbmodal" data-zone="tbmodal" data-idx="1" data-name="全部关闭">全部关闭</div>
+        </div>
+      </div>
+    </div>`;
+  return `
+    <div class="screen tb-screen ${theme}" style="width:1920px;height:1080px">
+      <div class="wallpaper">
+        <svg class="wave-svg" viewBox="0 0 1920 1080" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="twg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="${isLight ? '#7db5ff' : '#2a6be6'}" stop-opacity="${isLight ? '0.55' : '0.65'}"/>
+              <stop offset="100%" stop-color="${isLight ? '#c6e2ff' : '#153d85'}" stop-opacity="${isLight ? '0.18' : '0.45'}"/>
+            </linearGradient>
+            <linearGradient id="twg2" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="${isLight ? '#4a90ff' : '#3d8bff'}" stop-opacity="${isLight ? '0.38' : '0.55'}"/>
+              <stop offset="100%" stop-color="${isLight ? '#a8d1ff' : '#132d61'}" stop-opacity="${isLight ? '0.20' : '0.30'}"/>
+            </linearGradient>
+          </defs>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380 L2040,1120 L-100,1120 Z" fill="url(#twg1)"/>
+          <path d="M-100,980 C420,720 880,1010 1340,780 C1620,640 1820,660 2040,560 L2040,1120 L-100,1120 Z" fill="url(#twg2)"/>
+          <path d="M-100,880 C380,580 760,940 1220,660 C1520,480 1760,520 2040,380" fill="none" stroke="${isLight ? 'rgba(255,255,255,0.75)' : 'rgba(140,195,255,0.35)'}" stroke-width="2.5"/>
+        </svg>
+      </div>
+      <div class="tb-backdrop"></div>
+      <div class="tb-panel">
+        <div class="tb-head">
+          <div class="tb-title-wrap">
+            <div class="tb-logo"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M3 9h18"/><path d="M6.5 6.5h.01M9 6.5h.01" stroke-linecap="round" stroke-width="2.6"/></svg></div>
+            <div>
+              <div class="tb-title">任务栏</div>
+              <div class="tb-sub">长按房子键呼出 &nbsp;·&nbsp; 当前屏：外接屏 &nbsp;·&nbsp; ${TB_TASKS.length} 个运行中任务</div>
+            </div>
+          </div>
+          <div class="tb-head-right">
+            <span class="tb-chip">● 资源实时刷新</span>
+            <span class="tb-clean">${dev === 'remote' ? rmBadge('menu') : '<span class="keycap pill">Start</span>'}清理全部</span>
+          </div>
+        </div>
+        <div class="tb-res">${res}</div>
+        <div class="tb-sec-head"><div class="tb-sec-title">运行中任务 <span>共 ${TB_TASKS.length} 个 · 仅显示有界面的应用 · 每秒刷新</span></div><div class="tb-sec-hint">选中任务后在下方操作：打开 / 投到主屏 / 投到副屏 / 关闭</div></div>
+        <div class="tb-tasks">${cards}</div>
+        <div class="tb-actions">
+          <div class="tb-actions-label">对 <b>「${fTask.app.name}」</b> 操作</div>
+          <div class="tb-actions-row">${btns}</div>
+        </div>
+      </div>
+      <div class="tb-hint-wrap">${tbHint(tf, dev)}</div>
+      ${modal}
+    </div>`;
+}
+
+function tbMove(key) {
+  if (state.tbFocus === 'modal') {
+    if (key === 'ArrowLeft') state.tbModalIdx = 0;
+    else if (key === 'ArrowRight') state.tbModalIdx = 1;
+    render(); return;
+  }
+  if (state.tbFocus === 'task') {
+    if (key === 'ArrowLeft') state.tbIdx = Math.max(0, state.tbIdx - 1);
+    else if (key === 'ArrowRight') state.tbIdx = Math.min(TB_TASKS.length - 1, state.tbIdx + 1);
+    else if (key === 'ArrowDown') { state.tbFocus = 'action'; state.tbActionIdx = 0; }
+  } else if (state.tbFocus === 'action') {
+    if (key === 'ArrowLeft') state.tbActionIdx = Math.max(0, state.tbActionIdx - 1);
+    else if (key === 'ArrowRight') state.tbActionIdx = Math.min(3, state.tbActionIdx + 1);
+    else if (key === 'ArrowUp') state.tbFocus = 'task';
+  }
+  render();
+}
+
+function tbPress(act) {
+  if (state.tbFocus === 'modal') {
+    if (act === 'back') { state.tbConfirm = false; state.tbFocus = 'task'; render(); showToast('已取消清理'); }
+    else if (act === 'ok') {
+      const n = state.tbModalIdx; state.tbConfirm = false; state.tbFocus = 'task'; render();
+      showToast(n === 1 ? '已清理全部运行中任务' : '已取消清理');
+    }
+    return;
+  }
+  if (act === 'menu') {
+    if (state.device === 'remote') { state.tbConfirm = true; state.tbFocus = 'modal'; state.tbModalIdx = 0; render(); }
+    else showToast('清理全部（长按 Start 或进入清理按钮）');
+    return;
+  }
+  if (act === 'back') {
+    if (state.tbFocus === 'action') { state.tbFocus = 'task'; render(); showToast('回到任务列表'); }
+    else showToast('已关闭任务栏，回到原界面');
+    return;
+  }
+  if (act === 'home') { showToast('短按房子键回主页 / 长按房子键呼出任务栏'); return; }
+  if (act === 'ok') {
+    const name = TB_TASKS[state.tbIdx].app.name;
+    if (state.tbFocus === 'task') showToast(`▶ 打开并置前：${name}`);
+    else showToast(`执行「${['打开并置前', '投到主屏', '投到副屏', '关闭应用'][state.tbActionIdx]}」：${name}`);
+  }
+}
+
 function render() {
   const stage = document.getElementById('stage');
   if (state.mode === 'daily') stage.innerHTML = `<div id="screen">${renderDaily({ device: state.device })}</div>`;
   else if (state.mode === 'extend') stage.innerHTML = `<div id="screen">${renderExtend()}</div>`;
   else if (state.mode === 'handoff') stage.innerHTML = `<div id="screen">${renderHandoffBoard()}</div>`;
+  else if (state.mode === 'taskbar') stage.innerHTML = `<div id="screen">${renderTaskbar()}</div>`;
   else if (state.mode === 'remap') stage.innerHTML = `<div id="screen">${renderRemap()}</div>`;
   else stage.innerHTML = `<div id="screen">${renderOverview()}</div>`;
 
@@ -776,7 +1018,9 @@ function render() {
   const gs = document.getElementById('gstat');
   const devTxt = state.device === 'gamepad' ? '手柄' : state.device === 'remote' ? '小米遥控器' : '纯触屏';
   const inExt = state.mode === 'extend' || state.extConnected;
-  gs.textContent = state.device === 'none'
+  gs.textContent = state.mode === 'taskbar'
+    ? (state.device === 'none' ? '任务栏（纯触屏：点选卡片操作）' : `${devTxt} · 任务栏 · 长按房子键呼出/关闭`)
+    : state.device === 'none'
     ? `${devTxt}（无提示条）`
     : (inExt ? `${devTxt} · 操控在${state.controlTarget === 'ext' ? '外屏' : '平板'}` : `${devTxt} · 操控在平板`);
 }
@@ -891,11 +1135,25 @@ document.getElementById('btn-handoff').onclick = () => toggleHandoff();
 document.getElementById('stage').addEventListener('click', e => {
   const t = e.target.closest('.focusable');
   if (!t) return;
+  if (state.mode === 'taskbar') {
+    if (t.dataset.zone === 'tbtask') { state.tbIdx = Number(t.dataset.idx); state.tbFocus = 'task'; render(); showToast(`选中任务：${t.dataset.name}`); }
+    else if (t.dataset.zone === 'tbact') { showToast(`执行操作：${t.dataset.name}`); }
+    else if (t.dataset.zone === 'tbmodal') { state.tbConfirm = false; state.tbFocus = 'task'; render(); showToast(`执行：${t.dataset.name}`); }
+    return;
+  }
   // 手指触摸直接操作所在屏，不改变手柄/遥控器的操控归属；但若当前屏被手柄接管高亮，临时允许点击触发
   showToast(`触摸点击：${t.dataset.name}（触屏操作不改变手柄/遥控归属）`);
 });
 
 window.addEventListener('keydown', e => {
+  if (state.mode === 'taskbar') {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); tbMove(e.key); return; }
+    if (e.key === 'Enter') { e.preventDefault(); tbPress('ok'); return; }
+    if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); tbPress('back'); return; }
+    if (e.key === 'm' || e.key === 'M') { e.preventDefault(); tbPress('menu'); return; }
+    if (e.key === 'h' || e.key === 'H') { e.preventDefault(); tbPress('home'); return; }
+    return;
+  }
   if (e.key === 'Tab' || e.key === 'q' || e.key === 'Q') { e.preventDefault(); toggleHandoff(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus('up'); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus('down'); }
@@ -951,6 +1209,10 @@ requestAnimationFrame(pollPad);
   if (q.get('drawer') === '1') state.drawer = true;
   if (q.get('focusZone')) state.zone = q.get('focusZone');
   if (q.get('focusIdx')) state.focusIdx = Number(q.get('focusIdx'));
+  if (q.get('tbIdx')) state.tbIdx = Number(q.get('tbIdx'));
+  if (q.get('tbFocus')) state.tbFocus = q.get('tbFocus');
+  if (q.get('tbActionIdx')) state.tbActionIdx = Number(q.get('tbActionIdx'));
+  if (q.get('confirm') === '1') { state.tbConfirm = true; state.tbFocus = 'modal'; }
   if (q.get('capture') === '1') document.body.classList.add('capture');
   render();
 })();
