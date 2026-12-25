@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.net.Uri;
@@ -36,7 +37,7 @@ import java.util.Set;
 final class DeskView extends View implements ModeController.Listener, AppRepo.Listener {
     private static final String TAG = "Y700DeskView";
 
-    private static final int POP_NONE = 0, POP_MODE = 1, POP_SETTINGS = 2, POP_CTX = 3, POP_RES = 4;
+    private static final int POP_NONE = 0, POP_MODE = 1, POP_SETTINGS = 2, POP_CTX = 3, POP_RES = 4, POP_HELP = 5;
     private static final String[] CATS = {"全部", "影音娱乐", "游戏", "社交", "效率工具"};
     private static final String[] WEEK = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
 
@@ -236,7 +237,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     }
 
     private boolean shouldDrawFocus() {
-        return tracker.hasAny() && !tracker.touchMode && isControlledScreen();
+        return tracker.hasAny() && !tracker.touchMode && isControlledScreen() && !isPointerDesktopUi();
     }
 
     private boolean isPortrait() { return !isExternal && getHeight() > getWidth(); }
@@ -285,6 +286,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             c.drawRect(0, 0, dw, dh, Theme.paint(0x780A162C));
             if (popup == POP_MODE) drawModePopup(c, hits);
             else if (popup == POP_SETTINGS) drawSettingsPopup(c, hits);
+            else if (popup == POP_HELP) drawHelpPopup(c, hits);
             else if (popup == POP_CTX) drawCtxPopup(c, hits);
             else if (popup == POP_RES) drawResPopup(c, hits);
         } else {
@@ -745,7 +747,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             drawExtDock(c, hits, dw, dockTop, dockH);
         }
 
-        if (tracker.hasAny() && !tracker.touchMode) {
+        if (isPointerDesktopUi()) {
+            float hintY = extDockOn ? (dockTop - 48) : (dh - 64);
+            drawPointerBottomHint(c, dw / 2f, hintY);
+        } else if (tracker.hasAny() && !tracker.touchMode) {
             float hintY = extDockOn ? (dockTop - 48) : (dh - 64);
             if (isControlledScreen()) drawExtControlledHint(c, dw / 2f, hintY);
             else drawStandbyText(c, standbyMessage(true), dw / 2f, hintY, true);
@@ -952,7 +957,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         }
         c.restore();
 
-        if (tracker.hasAny() && !tracker.touchMode) drawDrawerBottomHint(c, dw / 2f, dh - 42);
+        if (isPointerDesktopUi() || (tracker.hasAny() && !tracker.touchMode)) drawDrawerBottomHint(c, dw / 2f, dh - 42);
     }
 
     private int drawerMaxFirstRow() {
@@ -1012,6 +1017,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     // ==================== 提示条绘制 ====================
     private void drawTabletBottomHint(Canvas c, float cx, float yCenter) {
+        if (isPointerDesktopUi()) { drawPointerBottomHint(c, cx, yCenter); return; }
         if (!tracker.hasAny() || tracker.touchMode) return;
         if (!isControlledScreen()) {
             drawStandbyText(c, standbyMessage(false), cx, yCenter, false);
@@ -1069,6 +1075,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     }
 
     private void drawDrawerBottomHint(Canvas c, float cx, float y) {
+        if (isPointerDesktopUi()) { drawPointerBottomHint(c, cx, y); return; }
         List<HItem> items = new ArrayList<>();
         if (tracker.activeType == InputTracker.GAMEPAD) {
             items.add(new HItem("A", "打开应用"));
@@ -1312,16 +1319,218 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             {"插线自动进入扩展模式", Store.autoExtOnPlug(host) ? "开启" : "关闭（手动切换）", "autoplug"},
             {"手柄确认键位置", Store.confirmRight(host) ? "右方 B（Switch 布局）" : "下方 A（Xbox 布局）", "confirmpos"},
             {"手柄/遥控器当前操控屏", mc.extDisplayId() >= 0 ? (Store.controlExt(host) ? "外屏桌面" : "平板桌面") : "平板桌面（未接外屏）", "control"},
+            {"帮助", "模拟鼠标与遥控器操作说明 ›", "help"},
             {"一键恢复联想默认桌面", now < restoreConfirmUntil ? "再按一次确认恢复！" : "无 root 也可恢复（点两次执行）", "restore"},
             {"关闭设置", "返回桌面", "close"}
         };
-        float rh = 56f, gap = 7f;
+        float rh = 52f, gap = 6f;
         for (int i = 0; i < rows.length; i++) {
             float ry = top + i * (rh + gap);
             if (ry + rh > modalCard.bottom - 18) break;
             RectF r = new RectF(x, ry, x + rw, ry + rh);
             addModalItem(hits, i, r, rows[i][0], rows[i][1], "set:" + rows[i][2], false, false);
         }
+    }
+
+    // 帮助页：纯矢量绘制遥控器示意图 + 模拟鼠标四态说明卡（内联 Canvas 自绘，任何分辨率/深浅主题均清晰无锯齿）
+    private void drawHelpPopup(Canvas c, List<Hit> hits) {
+        float w = Math.min(1440f, designW() - 32f), h = Math.min(884f, designH() - 32f);
+        float x = (designW() - w) / 2f, y = (designH() - h) / 2f;
+        modalCard.set(x, y, x + w, y + h);
+        int cardBg = th.dark ? 0xFF0F1C32 : 0xFFFFFFFF;
+        int innerBg = th.dark ? 0xFF16253E : 0xFFF3F7FE;
+        rr(c, x + 6, y + 10, w, h, 30, Theme.paint(0x40000000));
+        rr(c, x, y, w, h, 30, Theme.paint(cardBg));
+        rr(c, x, y, w, h, 30, Theme.stroke(th.blue, 1.8f));
+
+        final float CW = 1400f, CH = 800f;
+        float hs = Math.min((w - 24f) / CW, (h - 24f) / CH);
+        float ox = x + (w - CW * hs) / 2f, oy = y + (h - CH * hs) / 2f;
+
+        c.save();
+        c.translate(ox, oy);
+        c.scale(hs, hs);
+
+        // 标题栏
+        c.drawText("帮助 · 模拟鼠标与遥控器操作", 22, 44, Theme.text(28f, th.textMain, true));
+        c.drawText("遥控器专用 · 模拟鼠标按当前前台 App 记忆 · 原生方向键与模拟鼠标互不干扰", 22, 73, Theme.text(15f, th.textSub, false));
+        Paint trp = Theme.text(14f, th.textFaint, false);
+        trp.setTextAlign(Paint.Align.RIGHT);
+        c.drawText("桌面设置 → 帮助 可随时查看", CW - 22, 44, trp);
+
+        // 左侧：小米遥控器矢量图 + 高亮键圈
+        rr(c, 20, 90, 344, 584, 22, Theme.paint(innerBg));
+        rr(c, 20, 90, 344, 584, 22, Theme.stroke(th.glassBorder, 1.3f));
+        drawCenteredText(c, "小米蓝牙遥控器", 192, 123, 18f, th.textMain, true, 300);
+
+        // 机身
+        float bx = 112f, by = 138f, bw = 160f, bh = 362f;
+        rr(c, bx - 3, by - 3, bw + 6, bh + 6, 32, Theme.paint(0xFF3A507C));
+        rr(c, bx, by, bw, bh, 29, Theme.paint(0xFF23324E));
+        // 顶部语音键
+        rr(c, 168, 156, 48, 26, 12, Theme.paint(0xFF34486E));
+        drawCenteredText(c, "语音", 192, 174, 11.5f, 0xFFD7E2F8, false, 40);
+
+        // 方向环与 OK
+        Paint dpBg = Theme.paint(0xFF2D4066);
+        c.drawCircle(192, 262, 51f, dpBg);
+        c.drawCircle(192, 262, 51f, Theme.stroke(0xFF4B6391, 1.5f));
+        c.drawCircle(192, 262, 29f, Theme.paint(0x442B6BFF));
+        c.drawCircle(192, 262, 23f, Theme.paint(0xFF1B2842));
+        c.drawCircle(192, 262, 23f, Theme.stroke(th.blue, 2.5f));
+        drawCenteredText(c, "OK", 192, 267, 13f, Color.WHITE, true, 40);
+        Paint triP = Theme.paint(0xFFDCE6FF);
+        for (float[] t : new float[][]{{192, 219}, {192, 305}, {149, 262}, {235, 262}}) {
+            Path tp = new Path();
+            if (t[1] < 262) { tp.moveTo(t[0], t[1] - 5); tp.lineTo(t[0] - 5, t[1] + 3); tp.lineTo(t[0] + 5, t[1] + 3); }
+            else if (t[1] > 262) { tp.moveTo(t[0], t[1] + 5); tp.lineTo(t[0] - 5, t[1] - 3); tp.lineTo(t[0] + 5, t[1] - 3); }
+            else if (t[0] < 192) { tp.moveTo(t[0] - 5, t[1]); tp.lineTo(t[0] + 3, t[1] - 5); tp.lineTo(t[0] + 3, t[1] + 5); }
+            else { tp.moveTo(t[0] + 5, t[1]); tp.lineTo(t[0] - 3, t[1] - 5); tp.lineTo(t[0] - 3, t[1] + 5); }
+            tp.close();
+            c.drawPath(tp, triP);
+        }
+
+        // 底部三键：‹ 返回（橙圈高亮）/ 房子 / ≡ 菜单（青绿圈高亮）
+        float ky = 362f;
+        float[] kxs = {140f, 192f, 244f};
+        for (float kx : kxs) c.drawCircle(kx, ky, 21f, dpBg);
+        // 橙圈（‹）
+        c.drawCircle(140, ky, 34f, Theme.paint(0x26F59E0B));
+        c.drawCircle(140, ky, 27f, Theme.stroke(0xFFF59E0B, 4f));
+        // 青绿圈（≡）
+        c.drawCircle(244, ky, 34f, Theme.paint(0x260D9488));
+        c.drawCircle(244, ky, 27f, Theme.stroke(0xFF0D9488, 4f));
+        // ‹ 符号
+        Paint wl = new Paint(Paint.ANTI_ALIAS_FLAG);
+        wl.setColor(Color.WHITE); wl.setStyle(Paint.Style.STROKE); wl.setStrokeWidth(3.4f);
+        wl.setStrokeCap(Paint.Cap.ROUND); wl.setStrokeJoin(Paint.Join.ROUND);
+        Path bl = new Path(); bl.moveTo(144, ky - 8); bl.lineTo(135, ky); bl.lineTo(144, ky + 8);
+        c.drawPath(bl, wl);
+        // 房子图标（纯几何）
+        Path hp = new Path();
+        hp.moveTo(183, ky); hp.lineTo(192, ky - 8); hp.lineTo(201, ky);
+        c.drawPath(hp, wl);
+        c.drawLine(186, ky - 2, 186, ky + 8, wl); c.drawLine(198, ky - 2, 198, ky + 8, wl);
+        c.drawLine(186, ky + 8, 198, ky + 8, wl);
+        // ≡ 三横线
+        for (int i = -1; i <= 1; i++) c.drawLine(236, ky + i * 6f, 252, ky + i * 6f, wl);
+
+        // 语音与下方说明图例（彩色圆点，不用 emoji）
+        float[] ly = {526f, 570f, 614f};
+        int[] dotC = {0xFFF59E0B, 0xFF0D9488, th.blue};
+        String[] lTxt = {
+            "长按 ‹ 0.6s = 切换鼠标 / 原生",
+            "鼠标态短按 ≡ = 滚动锁定",
+            "OK 点击 / 长按 OK 进拖动锁"
+        };
+        for (int i = 0; i < 3; i++) {
+            c.drawCircle(44, ly[i] - 5, 7, Theme.paint(dotC[i]));
+            c.drawText(lTxt[i], 62, ly[i], Theme.text(15.5f, th.textMain, true));
+        }
+        drawCenteredText(c, "语音键后续预留 · 音量±始终调系统音量", 192, 652, 12f, th.textFaint, false, 310);
+
+        // 右侧：核心切换横幅
+        float rx = 380f, rw = 1000f;
+        rr(c, rx, 90, rw, 106, 20, Theme.paint(th.blueSoft));
+        rr(c, rx, 90, rw, 106, 20, Theme.stroke(th.blue, 1.6f));
+        rr(c, rx, 90, 7, 106, 4, Theme.paint(th.blue));
+        c.drawText("长按 ‹ 返回 0.6 秒", rx + 26, 133, Theme.text(27f, th.blueStrong, true));
+        c.drawText("切换「原生遥控 / 模拟鼠标」", rx + 272, 133, Theme.text(22f, th.textMain, true));
+        c.drawText("按当前前台 App 记忆：常用鼠标类 App 切一次即可永久记住；其他 App 默认仍为原生遥控", rx + 26, 173, Theme.text(15.5f, th.textSub, false));
+
+        // 四张模式卡
+        drawHelpModeCard(c, rx, 210, 492, 198, innerBg, th.blueStrong, 0,
+                "原生遥控模式（默认）",
+                new String[]{
+                    "方向键：移动界面焦点（按住连续移动）",
+                    "OK 短按：打开/确认 · 长按 OK：应用菜单",
+                    "短按 ≡：App 菜单 · 长按 ≡：切操控屏",
+                    "短按 ‹：返回上一页 · 长按 ‹：开启鼠标"
+                });
+        drawHelpModeCard(c, 888, 210, 492, 198, innerBg, th.blue, 1,
+                "模拟鼠标 · 普通态（蓝光标）",
+                new String[]{
+                    "方向键：移动光标（按住加速、平滑跟随）",
+                    "OK 短按：左键点击（带蓝色涟漪反馈）",
+                    "长按 OK 0.45s：进拖动锁 · 短按 ≡：滚动锁",
+                    "短按 ‹：正常返回 · 长按 ‹ 0.6s：切回原生"
+                });
+        drawHelpModeCard(c, rx, 422, 492, 198, innerBg, 0xFF0D9488, 2,
+                "滚动锁定态（青绿光标）",
+                new String[]{
+                    "方向 上/下：滚轮加速飞滚 + 松手惯性滑行",
+                    "方向 左/右：横滑当前卡片行（不误切 Tab）",
+                    "OK 锁定中不点击防误触 · 想点击请先解锁",
+                    "再按 ≡ 或 短按 ‹：退出锁定回普通鼠标态"
+                });
+        drawHelpModeCard(c, 888, 422, 492, 198, innerBg, 0xFFF59E0B, 3,
+                "拖动锁态（琥珀橙光标）",
+                new String[]{
+                    "进入即按住触点：拖图标 / 滑滑块 / 拖进度",
+                    "方向键：移动触点拖动屏幕上的内容",
+                    "再按 OK：放下 · 原地不动放下 = 长按菜单",
+                    "短按 ‹：取消本次拖动（收起长按菜单）"
+                });
+
+        // 底部提示条（双行 4 点）
+        rr(c, rx, 634, rw, 42, 12, Theme.paint(innerBg));
+        c.drawText("· 光标 5 秒不动自动隐藏，任意方向/OK 一动原位亮起     · 手指一触屏立即收起光标与提示条，按遥控键恢复", rx + 16, 653, Theme.text(13.5f, th.textSub, false));
+        c.drawText("· 鼠标只作用于当前操控屏（看右上角蓝遥控图标）     · 全屏监视外屏时鼠标固定作用于外屏", rx + 16, 671, Theme.text(13.5f, th.textSub, false));
+
+        c.restore();
+
+        // 底部两颗可操作按钮（画在外层坐标系，直接注册缩放后的 Hit 供焦点框与触摸命中）
+        drawHelpButton(c, ox, oy, hs, 470f, 700f, 220f, 56f, "返回桌面设置", "m:0", "help:settings", true, hits);
+        drawHelpButton(c, ox, oy, hs, 710f, 700f, 220f, 56f, "关闭帮助", "m:1", "help:close", false, hits);
+    }
+
+    private void drawHelpModeCard(Canvas c, float x, float y, float w, float h, int bg, int accent, int cursorStyle, String title, String[] lines) {
+        rr(c, x, y, w, h, 18, Theme.paint(bg));
+        rr(c, x, y, w, h, 18, Theme.stroke(th.glassBorder, 1.2f));
+        rr(c, x, y, 6, h, 3, Theme.paint(accent));
+        if (cursorStyle >= 1) {
+            int cc = cursorStyle == 1 ? th.blue : (cursorStyle == 2 ? 0xFF0D9488 : 0xFFF59E0B);
+            drawHelpMiniArrow(c, x + 22, y + 16, 0.52f, cc);
+            c.drawText(title, x + 52, y + 37, Theme.text(18.5f, th.textMain, true));
+        } else {
+            c.drawText(title, x + 20, y + 37, Theme.text(18.5f, accent, true));
+        }
+        for (int i = 0; i < lines.length; i++) {
+            int lineCol = i != 3 ? th.textSub : ((cursorStyle == 3 && !th.dark) ? 0xFFB45309 : accent);
+            c.drawText(lines[i], x + 20, y + 72 + i * 32f, Theme.text(14.5f, lineCol, i == 3));
+        }
+    }
+
+    private void drawHelpMiniArrow(Canvas c, float x, float y, float s, int color) {
+        Path p = new Path();
+        p.moveTo(0, 0); p.lineTo(0, 43); p.lineTo(11, 33); p.lineTo(20, 54);
+        p.lineTo(28, 50); p.lineTo(19, 29); p.lineTo(34, 29); p.close();
+        c.save(); c.translate(x, y); c.scale(s, s);
+        Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
+        st.setStyle(Paint.Style.STROKE); st.setStrokeWidth(9f); st.setStrokeJoin(Paint.Join.ROUND); st.setColor(Color.WHITE);
+        c.drawPath(p, st);
+        st.setStrokeWidth(5f); st.setColor(0xFF10203E); c.drawPath(p, st);
+        st.setStyle(Paint.Style.FILL); st.setColor(color); c.drawPath(p, st);
+        c.restore();
+    }
+
+    private void drawHelpButton(Canvas c, float ox, float oy, float hs, float lx, float ly, float lw, float lh,
+                                String label, String key, String action, boolean primary, List<Hit> hits) {
+        float sx = ox + lx * hs, sy = oy + ly * hs, sw = lw * hs, sh = lh * hs;
+        boolean focused = key.equals(focusKey);
+        boolean showFocus = focused && !tracker.touchMode;
+        if (primary) {
+            rr(c, sx, sy, sw, sh, 28, Theme.paint(th.blue));
+            if (showFocus) rr(c, sx - 4, sy - 4, sw + 8, sh + 8, 32, Theme.stroke(0xFF8CC0FF, 2.5f));
+            drawCenteredText(c, label, sx + sw / 2f, sy + sh / 2f + 7, 18f, Color.WHITE, true, sw - 20);
+        } else {
+            rr(c, sx, sy, sw, sh, 28, Theme.paint(th.blueSoft));
+            if (showFocus) rr(c, sx - 4, sy - 4, sw + 8, sh + 8, 32, Theme.stroke(th.blue, 2.5f));
+            rr(c, sx, sy, sw, sh, 28, Theme.stroke(th.blue, 1.5f));
+            drawCenteredText(c, label, sx + sw / 2f, sy + sh / 2f + 7, 18f, th.blueStrong, true, sw - 20);
+        }
+        hits.add(new Hit(sx, sy, sw, sh, sx, sy, sw, sh, key, K_MODAL));
+        modalActions.put(key, action);
     }
 
     private void drawCtxPopup(Canvas c, List<Hit> hits) {
@@ -1388,7 +1597,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     void handleAction(String action) {
         Log.i(TAG, "action=" + action + " ext=" + isExternal);
         if ("back".equals(action)) {
-            if (popup != POP_NONE) closePopup();
+            if (popup == POP_HELP) backFromHelp();
+            else if (popup != POP_NONE) closePopup();
             else if (drawerOpen) closeDrawer();
             return;
         }
@@ -1528,6 +1738,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                     h.postDelayed(new Runnable() { @Override public void run() { invalidate(); } }, 4100);
                     invalidate();
                 }
+            } else if ("help".equals(k)) {
+                openHelp();
             } else if ("close".equals(k)) closePopup();
         } else if (ma.startsWith("ctx:")) {
             if (ctxItem == null) { closePopup(); return; }
@@ -1564,6 +1776,10 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             int modeId = Integer.parseInt(ma.substring(4));
             closePopup();
             mc.setResolution(modeId, toastSink());
+        } else if ("help:settings".equals(ma)) {
+            backFromHelp();
+        } else if ("help:close".equals(ma)) {
+            closePopup();
         } else if ("close".equals(ma)) closePopup();
     }
 
@@ -1590,6 +1806,63 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         popup = POP_NONE;
         restoreConfirmUntil = 0;
         focusKey = savedFocusKey != null ? savedFocusKey : homeDefaultFocus();
+        invalidate();
+    }
+
+    // ==================== 模拟鼠标态 UI 配合与帮助页 ====================
+
+    private boolean isPointerDesktopUi() {
+        android.view.Display d = getDisplay();
+        int myDisp = d != null ? d.getDisplayId() : (isExternal ? -1 : 0);
+        return PointerUiState.modeActive && PointerUiState.dispId == myDisp
+                && PointerUiState.awake && !tracker.touchMode;
+    }
+
+    public void onPointerStateChanged(int disp, boolean active, boolean awake, int sub, String msg) {
+        invalidate();
+        if (msg != null && !msg.isEmpty()) {
+            android.view.Display d = getDisplay();
+            int myDisp = d != null ? d.getDisplayId() : (isExternal ? -1 : 0);
+            if (disp == myDisp) toast(msg);
+        }
+    }
+
+    private void drawPointerBottomHint(Canvas c, float cx, float yCenter) {
+        List<HItem> items = new ArrayList<>();
+        int subMode = PointerUiState.sub;
+        if (subMode == 1) {
+            items.add(new HItem("OWN", "滚动锁定"));
+            items.add(new HItem("PLAIN", "上下 飞滚列表"));
+            items.add(new HItem("PLAIN", "左右 横滑卡片"));
+            items.add(new HItem("RMENU", "解锁"));
+            items.add(new HItem("RBACK", "长按切原生"));
+        } else if (subMode == 2) {
+            items.add(new HItem("OWN", "拖动锁定"));
+            items.add(new HItem("PLAIN", "方向 拖动"));
+            items.add(new HItem("PLAIN", "OK 放下"));
+            items.add(new HItem("PLAIN", "原地放下=菜单"));
+            items.add(new HItem("RBACK", "取消"));
+        } else {
+            items.add(new HItem("OWN", "模拟鼠标"));
+            items.add(new HItem("PLAIN", "方向 移动光标"));
+            items.add(new HItem("PLAIN", "OK 点击"));
+            items.add(new HItem("PLAIN", "长按OK 拖动/菜单"));
+            items.add(new HItem("RMENU", "滚动锁"));
+            items.add(new HItem("RBACK", "长按切原生"));
+        }
+        drawHintItems(c, items, cx, yCenter, tracker.activeType == InputTracker.REMOTE);
+    }
+
+    private void openHelp() {
+        savedFocusKey = focusKey;
+        popup = POP_HELP;
+        focusKey = "m:0";
+        invalidate();
+    }
+
+    private void backFromHelp() {
+        popup = POP_SETTINGS;
+        focusKey = "m:8"; // drawSettingsPopup 中「帮助」位于第 9 项（0 基索引 8）
         invalidate();
     }
 

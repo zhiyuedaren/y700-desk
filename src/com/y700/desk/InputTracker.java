@@ -124,6 +124,9 @@ final class InputTracker implements InputManager.InputDeviceListener {
     void noteMotion(MotionEvent ev) {
         if (ev == null) return;
         if ((ev.getSource() & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+            // 忽略模拟鼠标守护注入的虚拟触摸（deviceId=-1 / 虚拟设备），避免把鼠标拖拽误判成手指触屏而收起提示条
+            InputDevice d0 = ev.getDevice();
+            if (ev.getDeviceId() == -1 || (d0 != null && d0.isVirtual())) return;
             noteTouch();
             return;
         }

@@ -35,6 +35,34 @@ public class HomeKeyReceiver extends BroadcastReceiver {
                     TaskbarActivity.dismissIfOpen();
                 }
             });
+        } else if ("com.y700.desk.action.POINTER_STATE".equals(action)) {
+            final int disp = intent.getIntExtra("disp", -1);
+            final boolean active = intent.getBooleanExtra("active", false);
+            final boolean awake = intent.getBooleanExtra("awake", false);
+            final int sub = intent.getIntExtra("sub", 0);
+            final String msg = intent.getStringExtra("msg");
+            PointerUiState.dispId = disp;
+            PointerUiState.modeActive = active;
+            PointerUiState.awake = awake;
+            PointerUiState.sub = sub;
+            runOnMain(new Runnable() {
+                @Override public void run() {
+                    try {
+                        InputTracker tr = InputTracker.get(context.getApplicationContext());
+                        if (active && awake) {
+                            tr.touchMode = false;
+                            if (tr.activeType == InputTracker.GAMEPAD) tr.activeType = InputTracker.REMOTE;
+                            if (!tr.hasRemote) tr.hasRemote = true;
+                        } else if (!awake) {
+                            tr.noteTouch();
+                        }
+                        for (MainActivity act : DeskBus.allActivities()) {
+                            DeskView v = act.view;
+                            if (v != null) v.onPointerStateChanged(disp, active, awake, sub, msg);
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
         }
     }
 

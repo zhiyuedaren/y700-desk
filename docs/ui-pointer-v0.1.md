@@ -43,9 +43,57 @@
 2. 临时子态（滚动锁、拖动锁）**不跨 App 记忆**：切 App、按房子回主页、切操控屏、退出全屏监视时一律安全结束触点（补 UP）并复位回普通态；下次进入该 App 只恢复「普通鼠标 / 原生」这一记忆模式。
 3. 鼠标模式激活的屏幕，自家 `DeskView` **不画 D-pad 蓝焦点框与原生提示条**，避免双焦点视觉打架；鼠标提示条只在非 touchMode 显示。
 
-## 5. 后续技术落地路径（不在本轮实施）
+## 5. 原设计阶段落地设想（已由 §6 实际实现取代，差异以 §6 为准）
 1. **`HomeKeyDaemon`（已 EVIOCGRAB 独占小米遥控器节点）**：新增「返回长按 0.6s 计时器」分支；鼠标接管时拦截方向（value 1/0 自己连发计时，或依赖原生 value=2 自行调速）、OK、短按 `≡`；其余键保持现有注入逻辑。手势/手柄非小米遥控来源的按键沿用 `MonitorActivity.dispatchKeyEvent` 或 `MainActivity` 转发进入同一鼠标引擎。
 2. **鼠标引擎 `PointerEngine`**：从老仓 `PointerController` 复制精简进 `com.y700.desk` 并加 SHA 来源头注释，去掉老 VD / Bridge / `Mirror` GL 绘制依赖；目标点插值、60Hz 滚轮 tick、横向触摸分段滑动复用老参数（`POINTER_FOLLOW=0.48`、`SCROLL_START/ACC/MAX` 等，真机再按手感微调）。
 3. **注入通道（`MonitorDaemon` 扩展 Binder code）**：新增 `SOURCE_MOUSE` 的 hover / click / wheel 注入（显式传目标 `displayId` + `setDisplayId`），拖动与横向横滑直接复用现有 Binder **code 20** 多点触摸注入（无需新建第二套守护，也不碰老 `y700vd`/FIFO）。
 4. **光标绘制**：优先用守护内 `SurfaceControl` 纯几何多边形图层画在目标屏 `layerStack` 上（已验证可行，严禁 `drawText`、严禁碰 App Surface `lockHardwareCanvas`）；也可评估在桌面进程内用 `TYPE_ACCESSIBILITY_OVERLAY` 画光标，但**跨第三方 App 和全屏监视统一在守护侧画在外屏**更一致（全屏监视下光标画在外屏物理屏会随抓帧直接回显给平板，无需二次叠画）。
 5. **待真机验证点**：注入 `SOURCE_MOUSE` HOVER 是否会触发系统原生 `PointerIcon` 小光标导致**双光标重影**——若会，点击/移动改用 `SOURCE_TOUCHSCREEN`（短点 DOWN/UP）模拟并测试 hover 效果，或研究隐藏系统指针；另外确认鼠标模式下自家 `DeskView` 对注入触摸的点击/滑动/拖拽兼容。
+
+
+## 6. 已实现与真机验证记录（2026-12-26 v0.1 首版落地）
+
+> 本节为实际交付口径。与 §5 设想相比有两处刻意简化：① 鼠标引擎**直接放进已 grab 遥控节点的 `HomeKeyDaemon` 所在 root `app_process` 进程**，用 `InputManagerGlobal.injectInputEvent` 定向注入，不走 `MonitorDaemon` Binder（抓帧守护未启动时鼠标照样可用）；② 按 App 记忆存 **`/data/user/0/com.y700.desk/files/pointer_apps.txt`**（UTF-8 每行一包名），不用 SharedPreferences（避免 `am force-stop` 后 prefs 内存回写覆盖文件）。
+
+### 6.1 实际代码结构
+- **`src/com/y700/desk/PointerEngine.java`（新增，运行在 `HomeKeyDaemon` 进程）**
+  - 记忆：启动加载 `pointer_apps.txt` 到内存 Set，切换模式时同步写回文件并持久生效；`pointer_apps.txt` 中只记「原生/鼠标」一级模式，滚动锁/拖动锁不跨 App 记忆。
+  - 前台包缓存：独立线程 `y700-ptr-fg` 每 600ms 解析 `dumpsys activity activities` 的各 Display `topResumedActivity` 包名到 `topPkgs`；16ms `frameTick` 更新光标插值、移动加速、滚轮惯性、横滑分段与 `SurfaceControl` 图层位置。
+  - 键位（仅接管目标屏前台为鼠标模式的场景）：
+    - `‹`(158)：守护拦截按下/连发并自行计时，**≥0.6s 触发一次切换**（`ptr toggle mode ... -> pointer=true/false`），松手 UP 消费不注入；鼠标态 **<0.6s 短按**：普通态注入返回 `BACK`，滚动锁/拖动锁内退出子态（返回 `back_unlock` 或取消拖动收起菜单）。
+    - `OK`(28)：鼠标态短按松手 = 左键点击（`SOURCE_MOUSE` `DOWN/UP` + 蓝涟漪）；按住 **≥0.45s 进入拖动锁**（`SOURCE_TOUCHSCREEN` 触点保持 `DOWN`），方向键移动触点，再短按 OK 放下；原地不动再放下会因真实长按事件触发 App 原生长按菜单。
+    - `≡`(127)：鼠标态短按 = 切换滚动锁定；**长按 0.52s 切控制权 / 全屏监视退小窗保持原逻辑不变**（触发前先 `PointerEngine.resetTransientExternal` 补 UP 释放触点）。
+    - 方向键：普通态点按立即走一步（步长随分辨率缩放），按住满 220ms 后每 55ms 加速连走；滚动锁下 `上/下` 发 `AXIS_VSCROLL` 滚轮（负值向下，复用老项目参数 `SCROLL_START=0.022` 等），`左/右` 在当前光标高度做触摸分段横滑（只滚当前行不滚页面，光标位置不动）；拖动锁下 `上下左右` 移动触点。
+  - 目标屏与边界：只作用于 `resolveKeyTargetDisplayId()`（`control_ext` 当前操控屏；`monitor_full=true` 时固定为 `monitorExtId()` 外屏）。手指物理触屏（`/dev/input/event5` `BTN_TOUCH`）或 5 秒无操作立即隐藏光标；触屏同时收鼠标提示条，任意遥控有效键原位唤醒。
+  - 光标：`SurfaceControl` 纯几何 `Surface` 软件画布绘制（**严禁 `drawText`**，文字徽标全用 Path/线条画上下箭头与抓手）：蓝 `#2B6BFF` 普通 / 青绿 `#0D9488` 滚动锁 / 琥珀橙 `#F59E0B` 拖动锁，白晕+深墨双描边，右下角小圆牌区分三态。
+- **`HomeKeyDaemon.java`（修改）**：接入返回键长按计时与鼠标分流、OK/≡/方向键在鼠标态拦截、`monitor_full` 短按 `≡` 在鼠标态走滚动锁、房子/切操控权/退全屏前统一 `resetTransientExternal`；开放包级 `remoteActive`、`injectKeyTo`、`execAsync`、`resolveKeyTargetDisplayId` 供 `PointerEngine` 复用。
+- **桌面端配合**：
+  - `PointerUiState.java`（新增）+ `HomeKeyReceiver` 新增 `com.y700.desk.action.POINTER_STATE` 显式组件广播分支：守护仅在 `(disp, modeActive, awake, sub)` 变化或立即态切换时发广播，App 更新 `PointerUiState` 与 `InputTracker.touchMode` 并回调各 `DeskView.onPointerStateChanged`。
+  - `InputTracker.noteMotion` 忽略 `deviceId == -1` 或虚拟设备触摸，**防止鼠标拖拽/横滑注入把桌面误判成手指触屏从而关掉鼠标提示条**。
+  - `DeskView`：鼠标态 `isPointerDesktopUi()` 为 true 时不画蓝 D-pad 焦点框（`shouldDrawFocus()` 返回 false），横屏主页/竖屏主页/外屏主页/抽屉底部提示条优先画三态鼠标情境提示（普通态「方向移动光标 · OK 点击 · 长按OK 拖动 · 短≡ 滚动锁 · 短‹ 返回 · 长按‹ 切回原生」；滚动锁态与拖动锁态对应文案，遥控图标/文字适配）。
+  - `DeskBus.allActivities()` 提供活动实例快照供广播回调遍历。
+
+### 6.2 桌面设置「帮助」项与帮助图页面
+- 设置弹窗 `drawSettingsPopup` 在索引 8（「手柄/遥控器当前操控屏」之后、「一键恢复联想默认桌面」之前）新增 **`帮助`** 行（键 `m:8`，action `set:help`，副标题「模拟鼠标与遥控器操作说明 ›」），行高 `rh=52, gap=6`，11 行在横竖屏弹窗内均完整显示不溢出。
+- `POP_HELP = 5` 帮助页（`drawHelpPopup` 纯 Canvas 矢量绘制，深浅两套主题均适配，设计基准 1400×800 等比缩放居中）：
+  - 左侧：小米蓝牙遥控器机身示意（语音键、方向环 OK 蓝圈、房子键，`‹` 橙圈高亮、`≡` 青绿圈高亮）+ 三色圆点图例 + 底部「语音键后续预留 · 音量±始终调系统音量」。
+  - 右侧：顶部蓝横幅「长按 ‹ 返回 0.6 秒 切换「原生遥控 / 模拟鼠标」」+ 2×2 四张模式说明卡（原生遥控 / 模拟鼠标普通态 / 滚动锁定态 / 拖动锁定态，后三张带对应颜色迷你光标图标）+ 底部两条行为补充提示。
+  - 底部按钮：`m:0` 返回桌面设置（action `help:settings`，`backFromHelp()` 回设置且焦点落在 `m:8` 帮助行）、`m:1` 关闭帮助（action `help:close`）；方向键移动焦点，遥控非 `touchMode` 下按钮画外圈焦点环（触屏后按规范隐藏焦点环）；按返回键回设置。
+
+### 6.3 真机验证清单（2026-12-26 全部通过）
+- **无重影验证**：`SOURCE_MOUSE` hover 注入（`deviceId=-1` + `TOOL_TYPE_MOUSE`）不会触发系统原生 PointerIcon 光标，蓝/青绿/琥珀自绘光标单光标清晰（Via 网页、网易爆米花均截图确认）。
+- **按 App 记忆与隔离**：`com.y700.desk` 与 `mark.via` 开启后重启 APK `pointer_apps.txt` 保留；未记忆 App 前台光标自动隐藏；外屏 `com.netease.filmlytv` 单独开启不影响平板；`control_ext` 切换后鼠标立即跟随新目标屏，原屏光标即隐。
+- **点按步进与点击**：20 次左短点 + 21 次下短点精确停在 Dock 图标并左键点开 Via；鼠标点击桌面 Dock「桌面设置」成功打开设置弹窗（11 行完整显示）；帮助页 `m:1` 焦点环、返回键回设置聚焦 `m:8` 帮助行均截图确认。
+- **滚动锁与滚轮**：短 `≡` 变青绿光标+上下箭头徽标，提示条切换；Via 网页按住下键平滑向下滚，短 `‹` 退出滚动锁（日志 `why=back_unlock`）不触发返回。
+- **外屏网易爆米花滚动锁（老参数目标 App）**：横向按住右键 0.65s 只把光标所在「最近观看」电影行横滚到后续影片、纵向位置不动、光标横坐标不漂移；纵向按住下键正常下滚整页露出「电影/电视剧」区。
+- **拖动锁**：长按 OK 0.55s 变琥珀光标+抓手徽标进入拖动并保持触点；原地再按 OK 放下后保留弹出的长按菜单、光标回蓝色普通态。
+- **全屏监视联动**：`monitor_full=true` 时鼠标目标固定在外屏，外屏鼠标光标随抓帧流实时回显在平板全屏监视画面内（位置与外屏物理截屏一致）；长按 `≡` 退出全屏→交还平板控制权（`control_ext=false`、`monitor_full=false`）并挂回 30fps 悬浮小窗，触点零残留。
+- **空闲与触屏**：5 秒无操作光标自动隐藏，再按一次方向键在原位置恢复显示。
+- **收尾状态**：测试写入的 `pointer_apps.txt` 记忆已用物理键全部切回原生（文件 0 字节，用户默认全原生，可按 `长按 ‹` 自行开启记忆），测试临时文件已清理；`com.zui.launcher` 维持禁用，无障碍服务开启，主题保持深蓝深色。
+
+### 6.4 真机实拍归档
+- `ui/27_pointer_real_main.png`：主屏鼠标普通态（蓝光标、鼠标情境提示条、顶部提示 Toast）
+- `ui/28_pointer_real_scroll.png`：主屏滚动锁定态（青绿光标与徽标、滚动锁提示条）
+- `ui/29_pointer_real_ext_hz.png`：外屏网易爆米花滚动锁横向滑电影行实拍
+- `ui/30_pointer_help_dark.png`：桌面设置 → 帮助 页面深色实拍
+- 设计稿 `ui/pointer.html` 对应板 21~26；本轮手柄模拟鼠标按用户要求暂不实现（手柄仍走原生方向/OK 导航）。

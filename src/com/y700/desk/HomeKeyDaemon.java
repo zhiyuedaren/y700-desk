@@ -75,7 +75,7 @@ public class HomeKeyDaemon {
     });
 
     // 输入状态
-    private static volatile boolean remoteActive = false; // 初始视为触屏态（不显示悬浮图标，按遥控器后激活）
+    static volatile boolean remoteActive = false; // 初始视为触屏态（不显示悬浮图标，按遥控器后激活）
     private static volatile boolean menuPressed = false;
     private static volatile boolean menuLongFired = false;
     private static volatile long menuDownMs = 0L;
@@ -92,7 +92,6 @@ public class HomeKeyDaemon {
     private static volatile android.content.Context sysCtx;
     private static volatile boolean sysCtxErrLogged, sysCtxLoggedOk;
     private static Method getDisplayInfoMethod;
-
     static class BadgeLayer {
         Object surfaceControl;
         Surface surface;
@@ -117,6 +116,7 @@ public class HomeKeyDaemon {
         try { android.os.Looper.prepareMainLooper(); } catch (Throwable ignored) { }
         initReflection();
         ensureSysCtx();
+        try { PointerEngine.get(); } catch (Throwable t) { System.out.println("init PointerEngine err " + t); }
         System.out.println("HomeKeyDaemon started pid=" + android.os.Process.myPid());
 
         // 周期状态同步：刷新悬浮图标位置与显隐 + 同步真实遥控器 Android deviceId
@@ -248,6 +248,7 @@ public class HomeKeyDaemon {
                 int value = (b[20] & 0xFF) | ((b[21] & 0xFF) << 8) | ((b[22] & 0xFF) << 16) | (b[23] << 24);
                 if (isRemote) onRemoteEvent(code, type, value, holder);
                 else if (type == EV_KEY && code == BTN_TOUCH && value == 1) {
+                    try { PointerEngine.onPhysicalTouchExternal(); } catch (Throwable ignored) { }
                     if (remoteActive) {
                         remoteActive = false;
                         tickBadges();
@@ -275,13 +276,14 @@ public class HomeKeyDaemon {
 
         // 任意有效按键按下（除长按中连发外）都视为遥控器活跃，恢复显示悬浮图标
         if (value == 1 && rawCode != KEY_COMPOSE_LINUX && rawCode != KEY_HOME_LINUX && rawCode != KEY_HOMEPAGE_LINUX) {
-            if (!remoteActive) remoteActive = true;
+            if (!remoteActive) { remoteActive = true; PointerEngine.onRemoteWakeExternal(); }
         }
 
         // 1) 房子键：短按松手回主页（沿用原逻辑）；长按 ≥520ms 在当前操控权所在屏呼出任务栏；全程本地消费不注入系统
         if (rawCode == KEY_HOME_LINUX || rawCode == KEY_HOMEPAGE_LINUX) {
             if (value == 1) {
                 remoteActive = true;
+                PointerEngine.onRemoteWakeExternal();
                 if (homePressed) return; // 按住期间内核连发忽略
                 homePressed = true;
                 homeLongFired = false;
@@ -294,6 +296,7 @@ public class HomeKeyDaemon {
                             homeLongFired = true;
                             remoteActive = true;
                         }
+                        PointerEngine.resetTransientExternal("house_long");
                         openTaskbarOnControlDisplay();
                     }
                 }, HOME_LONG_MS, TimeUnit.MILLISECONDS);
@@ -306,6 +309,7 @@ public class HomeKeyDaemon {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastHomeMs > 350L) {
                         lastHomeMs = now;
+                        PointerEngine.resetTransientExternal("house_short");
                         onHouseDown(rawCode, holder);
                     }
                 }
@@ -336,6 +340,7 @@ public class HomeKeyDaemon {
                             long nowMs = SystemClock.uptimeMillis();
                             if (nowMs - lastHandoffMs >= 800L) {
                                 lastHandoffMs = nowMs;
+                                PointerEngine.resetTransientExternal("monitor_exit");
                                 System.out.println("monitor full: menu long-press -> exit to small + handoff tablet");
                                 execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.MON_FULL_EXIT_SMALL >/dev/null 2>&1");
                             }
@@ -351,8 +356,12 @@ public class HomeKeyDaemon {
                     if (wasPressed && !wasLong && isMonitorFull()) {
                         int extTarget = resolveKeyTargetDisplayId();
                         long now = SystemClock.uptimeMillis();
-                        injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0);
-                        injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0);
+                        if (PointerEngine.isPointerTarget()) {
+                            PointerEngine.toggleScrollLock();
+                        } else {
+                            injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0);
+                            injectKeyTo(extTarget, android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0);
+                        }
                         remoteActive = true;
                         tickBadges();
                     }
@@ -371,6 +380,7 @@ public class HomeKeyDaemon {
                             menuLongFired = true;
                             remoteActive = true;
                         }
+                        PointerEngine.resetTransientExternal("menu_long");
                         triggerHandoff();
                         tickBadges();
                     }
@@ -381,15 +391,38 @@ public class HomeKeyDaemon {
                 menuLongFired = false;
                 if (menuFuture != null) { menuFuture.cancel(false); menuFuture = null; }
                 if (!wasLong) {
-                    // 短按松手才补发标准 MENU 到当前操控屏前台（桌面/B站各收标准 KEYCODE_MENU）
-                    long now = SystemClock.uptimeMillis();
-                    injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0, true);
-                    injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0, true);
+                    if (PointerEngine.isPointerTarget()) {
+                        // 鼠标模式下短按 ≡ = 切换滚动锁定，不再给 App 发 KEYCODE_MENU
+                        PointerEngine.toggleScrollLock();
+                    } else {
+                        // 短按松手才补发标准 MENU 到当前操控屏前台（桌面/B站各收标准 KEYCODE_MENU）
+                        long now = SystemClock.uptimeMillis();
+                        injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_DOWN, 0, true);
+                        injectKey(android.view.KeyEvent.KEYCODE_MENU, menuDownMs, now, KeyEvent.ACTION_UP, 0, true);
+                    }
                     remoteActive = true;
                 }
                 // 长按后的抬起直接吞掉，TV App 全程收不到任何菜单键，绝不弹它自己的菜单
             }
             return;
+        }
+
+        // 2.5) 返回键（158）：长按 0.6s 在「当前操控屏前台 App」上切换 原生遥控 / 模拟鼠标（按包名记忆）；
+        //      指针模式下短按返回承担 退出滚动锁/取消拖动/普通返回；两种模式统一由 PointerEngine 计时，绝不透传原始长按给 App
+        if (rawCode == 158) {
+            remoteActive = true;
+            PointerEngine.onRemoteWakeExternal();
+            PointerEngine.onBackKeyExternal(value);
+            return;
+        }
+
+        // 2.6) 鼠标模式接管方向键与 OK：本地移动光标/点击/拖动/滚动，不再注入 DPAD/ENTER
+        if (rawCode == 103 || rawCode == 108 || rawCode == 105 || rawCode == 106 || rawCode == 28) {
+            if (PointerEngine.isPointerTarget()) {
+                remoteActive = true;
+                PointerEngine.onPointerKeyExternal(rawCode, value);
+                return;
+            }
         }
 
         // 3) 其他实体按键：映射 Android keyCode 注入
@@ -438,7 +471,7 @@ public class HomeKeyDaemon {
         injectKeyTo(target, keyCode, downMs, eventMs, action, repeat);
     }
 
-    private static void injectKeyTo(int targetDisp, int keyCode, long downMs, long eventMs, int action, int repeat) {
+    static void injectKeyTo(int targetDisp, int keyCode, long downMs, long eventMs, int action, int repeat) {
         try {
             int devId = findAndroidRemoteDeviceId();
             int scancode = 0;
@@ -502,7 +535,7 @@ public class HomeKeyDaemon {
         execAsync("/system/bin/am start --display " + target + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.TaskbarActivity >/dev/null 2>&1");
     }
 
-    private static void execAsync(String cmd) {
+    static void execAsync(String cmd) {
         try {
             new ProcessBuilder("sh", "-c", "export PATH=/system/bin:/system_ext/bin:$PATH; " + cmd).start();
         } catch (Throwable t) {
@@ -562,7 +595,7 @@ public class HomeKeyDaemon {
         return -1;
     }
 
-    private static int resolveKeyTargetDisplayId() {
+    static int resolveKeyTargetDisplayId() {
         if (isMonitorFull()) {
             int me = monitorExtId();
             if (me > 0) return me; // 全屏监视（无本地工具栏）：方向/OK/返回全部发往被监视外屏
@@ -712,13 +745,15 @@ public class HomeKeyDaemon {
         b.shown = false;
     }
 
-    private static int getLayerStack(int displayId) {
+    static int getLayerStack(int displayId) {
         try {
             Object info = getDisplayInfoMethod.invoke(dgmInstance, displayId);
             Field f = info.getClass().getField("layerStack");
             return f.getInt(info);
         } catch (Throwable t) { return displayId == 0 ? 0 : displayId; }
     }
+
+    static boolean isDaemonAlive() { return LOCK_DIR.exists(); }
 
     private static int getLogicalWidth(int displayId) {
         try {

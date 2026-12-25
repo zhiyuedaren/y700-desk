@@ -41,6 +41,15 @@ final class DeskBus {
         return a != null;
     }
 
+    static synchronized java.util.List<MainActivity> allActivities() {
+        java.util.ArrayList<MainActivity> out = new java.util.ArrayList<>();
+        for (Map.Entry<Integer, WeakReference<MainActivity>> e : instances.entrySet()) {
+            MainActivity a = e.getValue().get();
+            if (a != null && !a.isFinishing()) out.add(a);
+        }
+        return out;
+    }
+
     static synchronized void finishSecondary() {
         for (Map.Entry<Integer, WeakReference<MainActivity>> e : instances.entrySet()) {
             if (e.getKey() != 0) {
