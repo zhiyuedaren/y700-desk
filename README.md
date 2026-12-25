@@ -43,6 +43,7 @@ y700-desk/
 │   ├── roadmap.md                              # v0.1~v0.3 分阶段演进计划与恢复联想默认桌面契约
 │       ├── ui-design-v0.1.md                       # UI v0.1.2 设计规范（尺寸 token、配色、手柄/小米遥控器键位与操控转移规则）
 │       ├── ui-monitor-v0.1.md                      # 外屏画面回显设计与真机验证记录（§8 最新：全局悬浮小窗/无极缩放/极简全屏）
+│       ├── ui-pointer-v0.1.md                      # 模拟鼠标交互设计（长按‹切总模式、短按≡滚动锁、长按OK拖动锁、按App记忆；UI稿 ui/pointer.html）
 │   └── decisions/
 │       └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
 ├── build.bat                                   # 无 Gradle 手写构建脚本（JDK17 + build-tools 35.0.0，成功输出 BUILD_OK）

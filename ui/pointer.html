@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Y700 Desk · 模拟鼠标交互 UI 设计稿 v0.1</title>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; -webkit-font-smoothing:antialiased; }
+:root { --font: "Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif; --blue:#2B6BFF; }
+body { font-family:var(--font); background:#0F172A; color:#E2E8F0; }
+.board { width:1520px; height:952px; position:relative; overflow:hidden; font-family:var(--font); background:#F3F7FF; color:#17253F; }
+.board-pad { padding:40px 44px; }
+.b-kicker { font-size:13px; font-weight:800; letter-spacing:3px; color:#2B6BFF; }
+.b-title { font-size:34px; font-weight:800; color:#17253F; margin-top:6px; letter-spacing:0.5px; }
+.b-sub { font-size:15px; color:#5C6F91; margin-top:8px; }
+.corner-tag { position:absolute; left:20px; top:14px; background:rgba(23,37,63,0.82); color:#E2E8F0; font-size:11.5px; font-weight:600; padding:5px 12px; border-radius:12px; z-index:50; letter-spacing:0.3px; }
+.board-pad .corner-tag { left:auto; right:36px; top:36px; }
+.state-card { background:#FFFFFF; border-radius:24px; padding:22px 20px; box-shadow:0 10px 30px rgba(23,37,63,0.07); border:1px solid rgba(43,107,255,0.08); }
+.spec-row { display:flex; align-items:baseline; gap:10px; padding:7px 0; border-bottom:1px dashed rgba(23,37,63,0.06); font-size:13px; }
+.spec-row:last-child { border-bottom:none; }
+.spec-k { font-weight:800; min-width:92px; font-size:13px; }
+.spec-v { color:#3A4B69; }
+.mini-spec { background:#FFFFFF; border:1px solid rgba(43,107,255,0.12); border-radius:18px; padding:16px 20px; display:flex; flex-direction:column; gap:7px; }
+.mini-spec b { font-size:15px; color:#17253F; }
+.mini-spec span { font-size:13px; color:#53668A; line-height:1.6; }
+.hb { display:flex; align-items:center; gap:14px; background:rgba(255,255,255,0.94); border:1.5px solid rgba(43,107,255,0.16); border-radius:28px; padding:10px 24px 10px 14px; box-shadow:0 12px 32px rgba(15,32,72,0.18); white-space:nowrap; }
+.hb-dark { background:rgba(15,23,42,0.88); border-color:rgba(45,212,191,0.35); color:#E2E8F0; }
+.hb-badge { width:28px; height:28px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; }
+.hb-title { font-size:16px; font-weight:800; margin-left:-6px; }
+.hb-sep { width:1px; height:20px; background:rgba(100,116,139,0.28); }
+.hb-item { font-size:14px; color:#475569; }
+.hb-dark .hb-item { color:#CBD5E1; }
+.hb-item b { color:#17253F; background:#EEF4FF; border-radius:7px; padding:3px 9px; margin-right:6px; font-size:12.5px; font-weight:700; }
+.hb-dark .hb-item b { color:#5EEAD4; background:rgba(20,184,166,0.18); }
+.col-head { border-radius:16px; padding:13px 18px; font-size:17px; font-weight:800; margin-bottom:14px; letter-spacing:0.5px; }
+.flow-node { border-radius:16px; padding:12px 18px; display:flex; flex-direction:column; gap:4px; }
+.flow-node b { font-size:15px; }
+.flow-node span { font-size:11.5px; opacity:0.78; }
+
+/* ===== 浏览页画廊与说明区 ===== */
+.page { max-width:1400px; margin:0 auto; padding:44px 28px 80px; }
+.hero { background:linear-gradient(135deg,#16264A,#1E3A8A 65%,#2B6BFF); border-radius:28px; padding:36px 40px; box-shadow:0 24px 60px rgba(0,0,0,0.3); }
+.hero h1 { font-size:32px; font-weight:800; color:#fff; letter-spacing:1px; }
+.hero p { color:#C7D8FF; font-size:15px; margin-top:12px; line-height:1.7; max-width:1050px; }
+.chips { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
+.chips span { background:rgba(255,255,255,0.14); color:#fff; font-size:13px; padding:7px 14px; border-radius:14px; border:1px solid rgba(255,255,255,0.18); }
+.toc { display:flex; flex-wrap:wrap; gap:10px; margin:26px 0 10px; }
+.toc a { color:#BFDBFE; text-decoration:none; font-size:13.5px; background:#1E293B; padding:8px 16px; border-radius:12px; border:1px solid rgba(148,163,184,0.2); }
+.sec { margin-top:42px; }
+.sec-head { display:flex; align-items:baseline; gap:14px; margin-bottom:16px; }
+.sec-head .num { font-size:14px; font-weight:800; color:#0F172A; background:#60A5FA; padding:4px 11px; border-radius:10px; }
+.sec-head h2 { font-size:22px; font-weight:800; color:#F8FAFC; }
+.sec-head p { font-size:13.5px; color:#94A3B8; }
+.m-shot { width:100%; background:#fff; border-radius:22px; overflow:hidden; position:relative; box-shadow:0 20px 50px rgba(0,0,0,0.35); border:1px solid rgba(148,163,184,0.2); }
+.m-shot-in { width:1520px; height:952px; transform-origin:0 0; }
+.cap { margin-top:12px; color:#94A3B8; font-size:13px; line-height:1.6; }
+.doc { margin-top:56px; display:grid; gap:22px; }
+.doc-card { background:#1E293B; border:1px solid rgba(148,163,184,0.2); border-radius:24px; padding:28px 32px; }
+.doc-card h3 { font-size:19px; color:#60A5FA; margin-bottom:14px; }
+.doc-card p, .doc-card li { font-size:14px; color:#CBD5E1; line-height:1.8; }
+.doc-card ul { padding-left:20px; }
+table.km { width:100%; border-collapse:collapse; font-size:13.5px; }
+table.km th { text-align:left; padding:11px 14px; background:#0F172A; color:#93C5FD; font-weight:700; }
+table.km td { padding:11px 14px; border-top:1px solid rgba(148,163,184,0.14); color:#E2E8F0; vertical-align:top; line-height:1.6; }
+table.km td.mut { color:#60A5FA; font-weight:700; }
+</style></head>
+<body>
+<div class="page">
+  <div class="hero">
+    <h1>模拟鼠标交互设计稿 v0.1 · 双屏通用 + 按 App 记忆</h1>
+    <p>基于老项目 PointerController 的核心精华（平滑光标、长按拖动锁、滚轮与横向触摸分流、5秒空闲隐藏）重构，去掉语音键和复合键，全部采用单键逻辑。语音键完整保留给后续语音功能开发。</p>
+    <div class="chips">
+      <span>切换总开关：长按返回 ‹ 0.6s</span>
+      <span>滚动锁：鼠标态短按 ≡</span>
+      <span>拖动锁：鼠标态长按 OK 0.45s</span>
+      <span>配色：白蓝主色 + 状态变色</span>
+      <span>本轮仅 UI · 未改代码</span>
+    </div>
+  </div>
+  <div class="toc"><a href="#b21">① 模拟鼠标普通态（主屏 · 漫画浏览器）</a><a href="#b22">② 光标四态与配色规范</a><a href="#b23">③ 小米遥控器键位对比（单键原则）</a><a href="#b24">④ 滚动锁定实战（外屏深色流媒体 App）</a><a href="#b25">⑤ 双屏支持、按 App 记忆与操控权路由</a><a href="#b26">⑥ 全屏监视器鼠标、状态机与技术路径</a><a href="#doc">详细规则表</a></div>
+  
+        <div class="sec" id="b21">
+          <div class="sec-head"><span class="num">21</span><h2>① 模拟鼠标普通态（主屏 · 漫画浏览器）</h2><p>电光蓝光标悬停卡片出现蓝色外框、点击按钮有扩散涟漪；底部只显示一条鼠标情境提示条（触屏即隐）。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board" style="background:linear-gradient(160deg,#F7FAFF 0%,#EEF4FF 100%);">
+  <!-- App 顶栏 -->
+  <div style="height:88px;padding:24px 48px 0;display:flex;align-items:center;justify-content:space-between;">
+    <div style="display:flex;align-items:center;gap:18px;">
+      <div style="width:40px;height:40px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(23,37,63,0.06);"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2B4C8C" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+      <div style="font-size:26px;font-weight:800;color:#17253F;letter-spacing:0.5px;">漫画浏览器 Lite</div>
+      <div style="background:#E8F0FF;color:#2B6BFF;font-size:14px;font-weight:700;padding:6px 14px;border-radius:20px;">非 TV 触摸应用 · 已记住「模拟鼠标」</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;">
+      <div style="width:320px;height:44px;border-radius:22px;background:#fff;border:1.5px solid rgba(43,107,255,0.2);display:flex;align-items:center;padding:0 18px;color:#94A2BF;font-size:14px;">搜索漫画、作者或网页…</div>
+      <div style="width:46px;height:46px;border-radius:14px;background:#2B6BFF;display:flex;align-items:center;justify-content:center;color:#fff;font-size:24px;font-weight:800;padding-bottom:8px;border:3px solid rgba(43,107,255,0.28);">⋮</div>
+    </div>
+  </div>
+  <!-- 顶部焦点操作横幅 -->
+  <div style="margin:18px 48px 0;height:172px;border-radius:26px;background:linear-gradient(115deg,#2B6BFF,#5A92FF 60%,#8AB6FF);position:relative;overflow:hidden;padding:28px 36px;color:#fff;box-shadow:0 16px 36px rgba(43,107,255,0.22);">
+    <div style="font-size:14px;opacity:0.85;letter-spacing:2px;">EDITOR'S PICK · 本周主推</div>
+    <div style="font-size:32px;font-weight:800;margin-top:8px;">城市边缘的蓝色夏天 · 独家连载</div>
+    <div style="margin-top:20px;display:inline-flex;align-items:center;gap:10px;background:#fff;color:#2B6BFF;font-size:16px;font-weight:700;padding:11px 26px;border-radius:24px;box-shadow:0 0 0 8px rgba(43,107,255,0.12);">立即免费阅读</div>
+    <div style="position:absolute;right:36px;top:20px;background:rgba(255,255,255,0.18);border:1px solid rgba(255,255,255,0.4);border-radius:18px;padding:14px 20px;font-size:14px;color:#fff;max-width:360px;">
+      <b>⋮ 菜单按钮</b>：鼠标模式下直接移动光标点它即可（≡ 短按已改为「滚动锁」）
+    </div>
+  </div>
+  <!-- 网格 -->
+  <div style="padding:30px 48px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:24px;">
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 6px 18px rgba(23,37,63,0.08);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#FF9EC6,#FF5B9F);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#FF5B9F;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">9.4 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">星海漫游</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div>
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 6px 18px rgba(23,37,63,0.08);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#7DD3FC,#2563EB);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#2563EB;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">9.2 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">极夜追光</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div>
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 6px 18px rgba(23,37,63,0.08);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#A7F3D0,#059669);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#059669;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">8.9 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">山间来信</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div>
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 0 0 4px #2B6BFF, 0 14px 30px rgba(43,107,255,0.26);transform:translateY(-6px);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#FDE68A,#F59E0B);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#F59E0B;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">9.5 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">午后书店</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div>
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 6px 18px rgba(23,37,63,0.08);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#C4B5FD,#7C3AED);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#7C3AED;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">9.1 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">星轨列车</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div>
+        <div style="background:#fff;border-radius:22px;padding:14px 14px 12px;box-shadow:0 6px 18px rgba(23,37,63,0.08);">
+          <div style="height:236px;border-radius:15px;background:linear-gradient(155deg,#FDA4AF,#E11D48);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,0.22);right:-28px;top:28px;"></div>
+            <div style="position:absolute;width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,0.25);left:18px;bottom:26px;"></div>
+            <div style="position:absolute;left:14px;top:12px;background:rgba(255,255,255,0.88);color:#E11D48;font-size:12px;font-weight:700;padding:3px 9px;border-radius:8px;">9.3 分</div>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#17253F;margin-top:11px;">赤色方舟</div>
+          <div style="font-size:12.5px;color:#7A89A6;margin-top:3px;">全 128 话 · 本周更新</div>
+        </div></div>
+  <!-- 底部三张小规则卡（填补中部与提示条间空白） -->
+  <div style="margin:36px 48px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;">
+    <div class="mini-spec"><b>怎么退掉这个鼠标？</b><span>长按遥控器「返回 ‹」0.6 秒 → 立即切回方向键原生焦点模式，并记住本 App 以后默认用原生。</span></div>
+    <div class="mini-spec"><b>下次打开还会自动是鼠标吗？</b><span>会。按包名记忆：只有本「漫画浏览器」默认用鼠标；打开 TV 应用或自家桌面仍走原生（除非你单独给它们开过）。</span></div>
+    <div class="mini-spec"><b>想滚动长列表 / 横滑海报？</b><span>短按 ≡ 锁进滚动模式（光标变青绿，方向上下飞滚、左右横滑）；要精准拖进度条或拖图标用「长按 OK」。</span></div>
+  </div>
+  <!-- 鼠标提示条 -->
+  <div style="position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;"><div class="hb"><span class="hb-badge" style="background:#2B6BFF"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/></svg></span><span class="hb-title" style="color:#2B6BFF">模拟鼠标</span><span class="hb-sep"></span><span class="hb-item"><b>方向</b>移动光标</span><span class="hb-item"><b>OK</b>点击</span><span class="hb-item"><b>长按OK</b>拖动/长按</span><span class="hb-item"><b>≡</b>滚动锁</span><span class="hb-item"><b>长按‹</b>回原生</span></div></div>
+  <!-- 光标（悬停卡片上）+ 点击涟漪示意 -->
+  <div style="position:absolute; pointer-events:none;left:822px; top:411px;width:96px;height:99px;"><svg width="96" height="99" viewBox="0 0 96 99"><g transform="translate(40,37) scale(1.45)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#0B1E4B" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#EAF1FF" opacity="0.85"/></g></svg></div>
+  <div style="position:absolute;left:142px;top:209px;width:56px;height:56px;border-radius:50%;background:rgba(43,107,255,0.16);border:2.5px solid rgba(43,107,255,0.65);"></div>
+  <!-- 左上角小图例 -->
+  <div class="corner-tag">场景 ① 主屏（平板）· 模拟鼠标普通态 · 光标悬停高亮与点击涟漪</div>
+</div></div></div>
+        </div>
+        <div class="sec" id="b22">
+          <div class="sec-head"><span class="num">22</span><h2>② 光标四态与配色规范</h2><p>白蓝主色：普通电光蓝、滚动锁定青绿、拖动锁琥珀橙；深墨描边+白色外晕保证浅壁纸与深视频同时清晰。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board board-pad">
+  <div class="b-kicker">CURSOR DESIGN SYSTEM</div>
+  <div class="b-title">高亮光标四态视觉规范 · 白蓝主色 + 状态变色</div>
+  <div class="b-sub">经典 7 顶点箭头轮廓（沿用老版远距离高辨识外形，配色换为新桌面白蓝体系）；双层描边：外圈 4px 白色光晕 + 内圈 4px 深墨描边，任何底色都清晰。</div>
+  <div style="margin-top:28px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px;">
+        <div class="state-card" style="border-top:5px solid #2B6BFF;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-size:23px;font-weight:800;color:#17253F;">普通指针</div>
+            <span style="font-size:11.5px;font-weight:700;color:#2B6BFF;background:#2B6BFF16;padding:4px 10px;border-radius:12px;">默认鼠标态</span>
+          </div>
+          <div style="font-size:13px;font-weight:700;color:#2B6BFF;margin-top:4px;">电光蓝 #2B6BFF</div>
+          <div style="margin-top:14px;height:206px;border-radius:18px;overflow:hidden;display:flex;position:relative;">
+            <div style="width:50%;background:linear-gradient(145deg,#F5F9FF,#DCE8FF);"></div>
+            <div style="width:50%;background:radial-gradient(circle at 30% 40%,#3A2E4F,#0C1120 75%);"></div>
+            <div style="position:absolute; pointer-events:none;left:78px; top:10px;width:126px;height:130px;"><svg width="126" height="130" viewBox="0 0 126 130"><g transform="translate(58,54) scale(2.1)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#0B1E4B" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#EAF1FF" opacity="0.85"/></g></svg></div>
+            <div style="position:absolute;left:10px;bottom:8px;font-size:10px;color:#5D7095;font-weight:600;">浅壁纸</div>
+            <div style="position:absolute;right:12px;bottom:8px;font-size:10px;color:#9BB2D6;font-weight:600;">深视频</div>
+          </div>
+          <div style="margin-top:12px;"><div class="spec-row"><span class="spec-k" style="color:#2B6BFF">方向键</span><span class="spec-v">移动光标（按住加速）</span></div><div class="spec-row"><span class="spec-k" style="color:#2B6BFF">OK 短按</span><span class="spec-v">左键单击</span></div><div class="spec-row"><span class="spec-k" style="color:#2B6BFF">长按 OK 0.45s</span><span class="spec-v">进入拖动锁</span></div><div class="spec-row"><span class="spec-k" style="color:#2B6BFF">短按 ≡</span><span class="spec-v">进入滚动锁定</span></div></div>
+        </div>
+        <div class="state-card" style="border-top:5px solid #0D9488;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-size:23px;font-weight:800;color:#17253F;">滚动锁定</div>
+            <span style="font-size:11.5px;font-weight:700;color:#0D9488;background:#0D948816;padding:4px 10px;border-radius:12px;">ScrollLock 锁定态</span>
+          </div>
+          <div style="font-size:13px;font-weight:700;color:#0D9488;margin-top:4px;">青绿 #0D9488</div>
+          <div style="margin-top:14px;height:206px;border-radius:18px;overflow:hidden;display:flex;position:relative;">
+            <div style="width:50%;background:linear-gradient(145deg,#F5F9FF,#DCE8FF);"></div>
+            <div style="width:50%;background:radial-gradient(circle at 30% 40%,#3A2E4F,#0C1120 75%);"></div>
+            <div style="position:absolute; pointer-events:none;left:78px; top:10px;width:126px;height:130px;"><svg width="126" height="130" viewBox="0 0 126 130"><g transform="translate(58,54) scale(2.1)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#0D9488" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#0D9488" stroke="#063B35" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#D9FBF4" opacity="0.85"/><circle cx="24" cy="31" r="10.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2.6"/><path d="M24 25v12M20.5 28.5L24 25l3.5 3.5M20.5 33.5L24 37l3.5-3.5" stroke="#FFFFFF" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></svg></div>
+            <div style="position:absolute;left:10px;bottom:8px;font-size:10px;color:#5D7095;font-weight:600;">浅壁纸</div>
+            <div style="position:absolute;right:12px;bottom:8px;font-size:10px;color:#9BB2D6;font-weight:600;">深视频</div>
+          </div>
+          <div style="margin-top:12px;"><div class="spec-row"><span class="spec-k" style="color:#0D9488">方向上下</span><span class="spec-v">60Hz 加速滚轮 + 惯性</span></div><div class="spec-row"><span class="spec-k" style="color:#0D9488">方向左右</span><span class="spec-v">合成触摸横滑卡片行</span></div><div class="spec-row"><span class="spec-k" style="color:#0D9488">OK</span><span class="spec-v">锁定中不点击防误触</span></div><div class="spec-row"><span class="spec-k" style="color:#0D9488">≡ / 短按‹</span><span class="spec-v">解除锁定回普通鼠标</span></div></div>
+        </div>
+        <div class="state-card" style="border-top:5px solid #F59E0B;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-size:23px;font-weight:800;color:#17253F;">拖动锁</div>
+            <span style="font-size:11.5px;font-weight:700;color:#F59E0B;background:#F59E0B16;padding:4px 10px;border-radius:12px;">左键按住锁定态</span>
+          </div>
+          <div style="font-size:13px;font-weight:700;color:#F59E0B;margin-top:4px;">琥珀橙 #F59E0B</div>
+          <div style="margin-top:14px;height:206px;border-radius:18px;overflow:hidden;display:flex;position:relative;">
+            <div style="width:50%;background:linear-gradient(145deg,#F5F9FF,#DCE8FF);"></div>
+            <div style="width:50%;background:radial-gradient(circle at 30% 40%,#3A2E4F,#0C1120 75%);"></div>
+            <div style="position:absolute; pointer-events:none;left:78px; top:10px;width:126px;height:130px;"><svg width="126" height="130" viewBox="0 0 126 130"><g transform="translate(58,54) scale(2.1)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#F59E0B" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#F59E0B" stroke="#4A2604" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#FFF3D6" opacity="0.85"/><circle cx="24" cy="31" r="10.5" fill="#F59E0B" stroke="#FFFFFF" stroke-width="2.6"/><g transform="translate(17.5,24.5) scale(0.54)"><path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V11m0-3a1.5 1.5 0 0 1 3 0v6.5c0 3.5-2.5 6-6 6h-1c-2.5 0-4-1-5.2-3L3.5 15c-.6-1.2.8-2.4 2-1.6L8 15" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g></g></svg></div>
+            <div style="position:absolute;left:10px;bottom:8px;font-size:10px;color:#5D7095;font-weight:600;">浅壁纸</div>
+            <div style="position:absolute;right:12px;bottom:8px;font-size:10px;color:#9BB2D6;font-weight:600;">深视频</div>
+          </div>
+          <div style="margin-top:12px;"><div class="spec-row"><span class="spec-k" style="color:#F59E0B">方向键</span><span class="spec-v">按住触点拖动内容</span></div><div class="spec-row"><span class="spec-k" style="color:#F59E0B">再按 OK</span><span class="spec-v">放下（发 UP）</span></div><div class="spec-row"><span class="spec-k" style="color:#F59E0B">原地放下</span><span class="spec-v">自动等于长按弹菜单</span></div><div class="spec-row"><span class="spec-k" style="color:#F59E0B">短按 ‹</span><span class="spec-v">取消本次拖动</span></div></div>
+        </div>
+    <div class="state-card" style="border-top:5px solid #5EA2FF;">
+      <div style="font-size:23px;font-weight:800;color:#17253F;">点击反馈 &amp; 空闲隐藏</div>
+      <div style="font-size:13px;font-weight:700;color:#5EA2FF;margin-top:4px;">零打扰 · 随时找得回</div>
+      <div style="margin-top:14px;height:206px;border-radius:18px;background:linear-gradient(145deg,#F5F9FF,#E3EEFF);position:relative;">
+        <div style="position:absolute; pointer-events:none;left:63px; top:30px;width:87px;height:90px;"><svg width="87" height="90" viewBox="0 0 87 90"><g transform="translate(35,32) scale(1.25)"><circle cx="0" cy="0" r="26" fill="rgba(43,107,255,0.14)" stroke="#2B6BFF" stroke-width="2.5" opacity="0.85"/><circle cx="0" cy="0" r="13" fill="rgba(43,107,255,0.22)"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#0B1E4B" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#EAF1FF" opacity="0.85"/></g></svg></div><div style="position:absolute; pointer-events:none;left:189px; top:30px;width:87px;height:90px;"><svg width="87" height="90" viewBox="0 0 87 90"><g transform="translate(35,32) scale(1.25)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="rgba(43,107,255,0.10)" stroke="#2B6BFF" stroke-width="2.2" stroke-dasharray="4 3"/></g></svg></div>
+        <div style="position:absolute;left:30px;bottom:10px;font-size:10.5px;color:#2B6BFF;font-weight:700;">OK 点击水波纹</div>
+        <div style="position:absolute;right:24px;bottom:10px;font-size:10.5px;color:#637292;font-weight:700;">5s 隐藏虚位</div>
+      </div>
+      <div style="margin-top:12px;">
+        <div class="spec-row"><span class="spec-k" style="color:#2B6BFF">点击瞬间</span><span class="spec-v">尖端扩散双圈涟漪，确认点中了</span></div>
+        <div class="spec-row"><span class="spec-k" style="color:#2B6BFF">静置 5 秒</span><span class="spec-v">自动隐去不挡字幕/画面</span></div>
+        <div class="spec-row"><span class="spec-k" style="color:#2B6BFF">任意操作</span><span class="spec-v">原位立即亮起并继续移动</span></div>
+        <div class="spec-row"><span class="spec-k" style="color:#2B6BFF">手指触屏</span><span class="spec-v">立刻隐藏光标+收起提示条</span></div>
+      </div>
+    </div></div>
+  <div style="margin-top:24px;display:grid;grid-template-columns:repeat(3,1fr);gap:20px;">
+    <div class="mini-spec"><b>① 热区 = 箭头尖端 (x, y)</b><span>点击/拖动/滚轮注入坐标精确取箭头最左上尖端，不是几何中心；激活光标时初始落在屏幕中央或上次位置。</span></div>
+    <div class="mini-spec"><b>② 尺寸按屏幕物理像素等比</b><span>1080p 外屏约 30×44px，2K 外屏按 2560/1920 放大到约 40×58px；平板主屏按 3040 宽同比例放大，远距离看清不费力。</span></div>
+    <div class="mini-spec"><b>③ 三态严格互斥、自动复位</b><span>进滚动锁先放下拖动；进拖动锁先退滚动锁；切 App、回主页、切操控屏一律安全发 UP 并回普通态，绝不卡死按住。</span></div>
+  </div>
+  <div class="corner-tag">规范板 ② 光标造型 / 配色 / 状态互斥规则</div>
+</div></div></div>
+        </div>
+        <div class="sec" id="b23">
+          <div class="sec-head"><span class="num">23</span><h2>③ 小米遥控器键位对比（单键原则）</h2><p>长按 ‹ 0.6s 切总模式（橙色）；鼠标模式下短按 ≡ 切滚动锁定；长按 OK 进拖动锁（原地放下即长按菜单）。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board board-pad">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+    <div>
+      <div class="b-kicker">KEY MAPPING</div>
+      <div class="b-title">小米遥控器键位：单键原则 · 长按返回切换总模式</div>
+    </div>
+    <div style="display:flex;gap:14px;font-size:12.5px;font-weight:700;color:#4A5B7C;">
+      <span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#2B6BFF;margin-right:6px;"></i>鼠标态专属行为</span>
+      <span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#F59E0B;margin-right:6px;"></i>总开关：长按返回 0.6s</span>
+      <span><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#CBD5E1;margin-right:6px;"></i>两模式一致</span>
+    </div>
+  </div>
+  <div style="margin-top:20px;display:grid;grid-template-columns:1fr 300px 1fr;gap:16px;align-items:start;">
+    <div>
+      <div class="col-head" style="background:#EDF2FA;color:#334467;">原生遥控模式（默认）</div>
+      <div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">方向环</b><span style="font-size:14.5px;color:#334467;">移动焦点（图标 / 原生菜单高亮）</span></div></div><div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">OK 短按 / 长按</b><span style="font-size:14.5px;color:#334467;">确认打开 / 长按出桌面应用菜单</span></div></div><div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">‹ 返回 短按</b><span style="font-size:14.5px;color:#334467;">逐级返回 BACK（松手即发）</span></div></div><div style="background:linear-gradient(100deg,#FFF8EB,#FFFBF4);border:2px solid #F59E0B;border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#B45309;min-width:112px;">‹ 返回 长按</b><span style="font-size:14.5px;color:#334467;">切到「模拟鼠标」并记住当前 App</span><span style="margin-left:auto;font-size:11px;font-weight:700;color:#B45309;background:#FEF3C7;padding:3px 9px;border-radius:10px;">0.6s 触发</span></div></div><div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">≡ 短按 / 长按</b><span style="font-size:14.5px;color:#334467;">短按弹 App 菜单 / 长按切控制权</span></div></div><div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">房子 / 音量 / 语音</b><span style="font-size:14.5px;color:#334467;">主页·任务栏 / 系统音量 / 语音留空</span></div></div>
+    </div>
+    <div style="display:flex;justify-content:center;padding-top:0;">
+<svg width="290" height="700" viewBox="0 0 290 700">
+  <defs>
+    <linearGradient id="rbody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A3242"/><stop offset="0.5" stop-color="#171D28"/><stop offset="1" stop-color="#232B39"/>
+    </linearGradient>
+    <linearGradient id="rcap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#384255"/><stop offset="1" stop-color="#242C3B"/>
+    </linearGradient>
+    <filter id="rshadow" x="-20%" y="-10%" width="140%" height="130%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#0B1B3E" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <!-- 机身 -->
+  <rect x="52" y="14" width="186" height="672" rx="58" fill="url(#rbody)" filter="url(#rshadow)" stroke="#47556D" stroke-width="1.5"/>
+  <rect x="64" y="26" width="162" height="648" rx="48" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1.5"/>
+  <!-- 顶行：电源 / 语音（语音留空） -->
+  <circle cx="102" cy="86" r="24" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.4"/>
+  <g transform="translate(90,74)"><path d="M12 2v11M6.3 5.3a8 8 0 1 0 11.4 0" stroke="#E6ECF7" stroke-width="2" fill="none" stroke-linecap="round"/></g>
+  <circle cx="188" cy="86" r="24" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.4"/>
+  <g transform="translate(176,74)"><rect x="8" y="2" width="8" height="13" rx="4" stroke="#C5D1E6" stroke-width="2" fill="none"/><path d="M4 12a8 8 0 0 0 16 0M12 20v3" stroke="#C5D1E6" stroke-width="2" fill="none" stroke-linecap="round"/></g>
+  <!-- 方向环 -->
+  <circle cx="145" cy="232" r="88" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.6"/>
+  <circle cx="145" cy="232" r="53" fill="#1B2230" stroke="#3B475D" stroke-width="1.5"/>
+  <circle cx="145" cy="232" r="37" fill="url(#rcap)" stroke="#586783" stroke-width="1.8"/>
+  <text x="145" y="239" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">OK</text>
+  <g stroke="#D9E3F5" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M138 162l7-8 7 8"/><path d="M138 302l7 8 7-8"/>
+    <path d="M75 225l-8 7 8 7"/><path d="M215 225l8 7-8 7"/>
+  </g>
+  <!-- 鼠标模式高亮环：方向 / OK -->
+  <circle cx="145" cy="232" r="88" fill="none" stroke="#2B6BFF" stroke-width="3" stroke-opacity="0.85" stroke-dasharray="7 6"/>
+  <!-- 底行三键：返回 / 房子 / ≡（间距拉开，互不重叠） -->
+  <circle cx="86" cy="418" r="25" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.5"/>
+  <g transform="translate(74,406)"><path d="M14 5L7 12l7 7" stroke="#FFFFFF" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h10" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></g>
+  <!-- 返回键橙色长按键光环 -->
+  <circle cx="86" cy="418" r="32" fill="none" stroke="#F59E0B" stroke-width="3.2"/>
+  <circle cx="145" cy="418" r="25" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.5"/>
+  <g transform="translate(133,406)"><path d="M4 11L12 4l8 7v8h-5v-5H9v5H4z" stroke="#E6ECF7" stroke-width="2" fill="none" stroke-linejoin="round"/></g>
+  <circle cx="204" cy="418" r="25" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.5"/>
+  <g transform="translate(192,406)"><path d="M4 7h16M4 12h16M4 17h16" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/></g>
+  <!-- ≡ 鼠标态蓝色环 -->
+  <circle cx="204" cy="418" r="32" fill="none" stroke="#2B6BFF" stroke-width="3"/>
+  <!-- 音量键（长条） -->
+  <rect x="122" y="494" width="46" height="118" rx="23" fill="url(#rcap)" stroke="#4C5B75" stroke-width="1.5"/>
+  <g stroke="#D9E3F5" stroke-width="2.4" stroke-linecap="round"><path d="M138 526h14M145 519v14"/><path d="M138 580h14"/></g>
+  <text x="145" y="650" text-anchor="middle" font-family="Microsoft YaHei UI,sans-serif" font-size="11" fill="#7F8EA8">小米蓝牙语音遥控器</text>
+  <!-- 侧标 -->
+  <g font-family="Microsoft YaHei UI,sans-serif" font-size="11" font-weight="700">
+    <rect x="0" y="448" width="42" height="22" rx="11" fill="#FFF3D6" stroke="#F59E0B"/><text x="21" y="463" text-anchor="middle" fill="#9A5200">0.6s</text>
+    <rect x="248" y="448" width="40" height="22" rx="11" fill="#E8F0FF" stroke="#2B6BFF"/><text x="268" y="463" text-anchor="middle" fill="#2B6BFF">短按</text>
+  </g>
+</svg>
+</div>
+    <div>
+      <div class="col-head" style="background:#2B6BFF;color:#FFFFFF;">模拟鼠标模式（含两个锁定子态）</div>
+      <div style="background:#F4F8FF;border:1.5px solid rgba(43,107,255,0.28);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#2B6BFF;min-width:112px;">方向环</b><span style="font-size:14.5px;color:#334467;">移动光标（按住加速，平滑跟随）</span></div></div><div style="background:#F4F8FF;border:1.5px solid rgba(43,107,255,0.28);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#2B6BFF;min-width:112px;">OK 短按 / 长按</b><span style="font-size:14.5px;color:#334467;">短按左键点击 / 长按 0.45s 进拖动锁</span></div></div><div style="background:#F4F8FF;border:1.5px solid rgba(43,107,255,0.28);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#2B6BFF;min-width:112px;">‹ 返回 短按</b><span style="font-size:14.5px;color:#334467;">先解拖动/滚动锁；无锁时正常 BACK</span></div></div><div style="background:linear-gradient(100deg,#FFF8EB,#FFFBF4);border:2px solid #F59E0B;border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#B45309;min-width:112px;">‹ 返回 长按</b><span style="font-size:14.5px;color:#334467;">切回「原生遥控」并记住当前 App</span><span style="margin-left:auto;font-size:11px;font-weight:700;color:#B45309;background:#FEF3C7;padding:3px 9px;border-radius:10px;">0.6s 触发</span></div></div><div style="background:#F4F8FF;border:1.5px solid rgba(43,107,255,0.28);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#2B6BFF;min-width:112px;">≡ 短按 / 长按</b><span style="font-size:14.5px;color:#334467;">短按=滚动锁定开关 / 长按仍切控制权</span></div></div><div style="background:#FFFFFF;border:1px solid rgba(23,37,63,0.08);border-radius:16px;padding:13px 18px;margin-bottom:11px;"><div style="display:flex;align-items:center;gap:10px;"><b style="font-size:17px;color:#17253F;min-width:112px;">房子 / 音量 / 语音</b><span style="font-size:14.5px;color:#334467;">完全不变（语音键留给后续开发）</span></div></div>
+    </div>
+  </div>
+  <div style="position:absolute;left:44px;right:44px;bottom:20px;background:#F6F9FF;border:1px dashed rgba(43,107,255,0.35);border-radius:14px;padding:9px 16px;font-size:12.5px;color:#3A5178;display:flex;gap:22px;align-items:center;">
+    <b style="color:#2B6BFF;">细节说明</b>
+    <span>· 鼠标态里想看 App 自带菜单：光标点 App 界面上的 <b>⋮</b>（≡ 短按让位给滚动锁）</span>
+    <span>· 长按 OK 进拖动后不按方向、原地再按 OK 放下，对 App 就是一次标准「长按弹菜单」</span>
+  </div>
+</div></div></div>
+        </div>
+        <div class="sec" id="b24">
+          <div class="sec-head"><span class="num">24</span><h2>④ 滚动锁定实战（外屏深色流媒体 App）</h2><p>青绿光标 + 光标旁状态小气泡 + 深色提示条；方向上下飞滚列表、左右横滑当前卡片行不误切顶部 Tab。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board" style="background:radial-gradient(circle at 70% 10%,#1B2A4A 0%,#0A1020 62%,#060A14 100%);">
+  <!-- 外屏 App 顶栏 -->
+  <div style="padding:26px 56px 0;display:flex;align-items:center;justify-content:space-between;color:#E2E8F0;">
+    <div style="display:flex;align-items:center;gap:32px;">
+      <div style="font-size:24px;font-weight:800;letter-spacing:1px;color:#fff;">视界 · 流媒体</div>
+      <span style="font-size:16px;color:#fff;font-weight:700;border-bottom:3px solid #14B8A6;padding-bottom:5px;">电影</span>
+      <span style="font-size:16px;color:#7D8BA6;">电视剧</span><span style="font-size:16px;color:#7D8BA6;">动漫</span><span style="font-size:16px;color:#7D8BA6;">纪录片</span>
+    </div>
+    <div style="font-size:13px;color:#94A3B8;background:rgba(255,255,255,0.06);padding:6px 14px;border-radius:16px;">外屏直显 · 触摸向应用（已记忆鼠标模式）</div>
+  </div>
+  <!-- Hero -->
+  <div style="margin:22px 56px 0;height:168px;border-radius:24px;background:linear-gradient(100deg,#16284C,#3B1D5E 60%,#6D28D9);position:relative;overflow:hidden;padding:26px 34px;">
+    <div style="color:#A5B4FC;font-size:13px;font-weight:700;letter-spacing:2px;">FEATURED 4K HDR</div>
+    <div style="color:#fff;font-size:30px;font-weight:800;margin-top:6px;">银河边缘 · 导演剪辑版</div>
+    <div style="color:#C7D2FE;font-size:14px;margin-top:8px;">鼠标悬停出预览 · 点击海报直接播放（不依赖焦点框）</div>
+  </div>
+  <!-- 横向电影栏 -->
+  <div style="padding:24px 56px 0;">
+    <div style="display:flex;justify-content:space-between;align-items:center;color:#fff;margin-bottom:14px;">
+      <div style="font-size:21px;font-weight:700;">本周热播榜</div>
+      <div style="display:flex;align-items:center;gap:12px;color:#5EEAD4;font-size:13px;font-weight:600;">
+        <span>方向左右 · 只横滑这一行（不切顶部 Tab）</span>
+        <span style="background:rgba(20,184,166,0.16);border:1px solid rgba(94,234,212,0.4);padding:4px 12px;border-radius:12px;">滑动中 62%</span>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:18px;">
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid transparent;">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#3B1D5E,#8B5CF6);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">迷雾剧场</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div>
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid transparent;">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#1E3A5F,#38BDF8);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">深空救援</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div>
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid #14B8A6;box-shadow:0 0 24px rgba(20,184,166,0.35);">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#5B2A1E,#FB923C);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">落日追车</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div>
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid transparent;">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#173F35,#34D399);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">绿野仙踪</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div>
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid transparent;">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#4A1530,#F472B6);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">霓虹恋人</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div>
+        <div style="border-radius:18px;padding:8px;background:rgba(255,255,255,0.04);border:2.5px solid transparent;">
+          <div style="height:230px;border-radius:13px;background:linear-gradient(160deg,#1E293B,#94A3B8);position:relative;overflow:hidden;">
+            <div style="position:absolute;width:170px;height:170px;border-radius:50%;background:rgba(0,0,0,0.22);right:-45px;bottom:-45px;"></div>
+            <div style="position:absolute;left:12px;bottom:12px;color:#fff;font-size:19px;font-weight:800;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,0.5);">极地档案</div>
+          </div>
+          <div style="color:#CBD5E1;font-size:12.5px;padding:8px 4px 2px;">第 1-24 集 · 4K 超清</div>
+        </div></div>
+    <!-- 横向滚动进度条 -->
+    <div style="margin:14px 8px 0;height:6px;border-radius:3px;background:rgba(255,255,255,0.08);overflow:hidden;">
+      <div style="width:62%;height:100%;background:linear-gradient(90deg,#0D9488,#2DD4BF);border-radius:3px;"></div>
+    </div>
+  </div>
+  <div style="position:absolute; pointer-events:none;left:861px; top:405px;width:103px;height:106px;"><svg width="103" height="106" viewBox="0 0 103 106"><g transform="translate(44,41) scale(1.6)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#0D9488" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#0D9488" stroke="#063B35" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#D9FBF4" opacity="0.85"/><circle cx="24" cy="31" r="10.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2.6"/><path d="M24 25v12M20.5 28.5L24 25l3.5 3.5M20.5 33.5L24 37l3.5-3.5" stroke="#FFFFFF" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g></svg></div>
+  <!-- 光标旁状态小气泡 -->
+  <div style="position:absolute;left:958px;top:466px;background:rgba(13,148,136,0.94);color:#fff;border:1.5px solid rgba(255,255,255,0.6);border-radius:14px;padding:8px 14px;font-size:13px;font-weight:700;box-shadow:0 8px 20px rgba(0,0,0,0.4);display:flex;align-items:center;gap:8px;">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4"/><path d="M12 6.5v3"/><path d="M3 10l2-2 2 2M5 8v8M3 14l2 2 2-2" transform="translate(0,0)"/><path d="M19 10l2-2 2 2M21 8v8M19 14l2 2 2-2"/></svg> 滚动锁定中 · 方向键滚动
+  </div>
+  <div style="position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center;">
+    <div style="transform:scale(1.04);"><div class="hb hb-dark"><span class="hb-badge" style="background:#0D9488"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="18" rx="4"/><path d="M12 6.5v3"/><path d="M3 10l2-2 2 2M5 8v8M3 14l2 2 2-2" transform="translate(0,0)"/><path d="M19 10l2-2 2 2M21 8v8M19 14l2 2 2-2"/></svg></span><span class="hb-title" style="color:#0D9488">滚动锁定</span><span class="hb-sep"></span><span class="hb-item"><b>方向上下</b>飞滚列表</span><span class="hb-item"><b>方向左右</b>横滑卡片</span><span class="hb-item"><b>OK</b>锁定中不点</span><span class="hb-item"><b>≡ / 短按‹</b>解除滚动锁</span></div></div>
+  </div>
+  <div class="corner-tag" style="background:rgba(255,255,255,0.1);color:#CBD5E1;">场景 ③ 外屏（显示器）· 滚动锁定态 · 深色画面高对比青绿光标</div>
+</div></div></div>
+        </div>
+        <div class="sec" id="b25">
+          <div class="sec-head"><span class="num">25</span><h2>⑤ 双屏支持、按 App 记忆与操控权路由</h2><p>按键先按现有 control_ext 判目标屏，再查该屏前台 App 的 input_mode 记忆；不同屏可一边鼠标一边原生互不干扰。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board board-pad">
+  <div class="b-kicker">TWO SCREENS &amp; PER-APP MEMORY</div>
+  <div class="b-title">两个屏都支持 · 按 App 记忆 · 跟随「当前操控屏」生效</div>
+  <div style="margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:32px;">
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <b style="font-size:19px;color:#17253F;">主屏（平板）· 前台：Via 浏览器</b>
+        <span style="background:#E8F0FF;color:#2B6BFF;font-size:13px;font-weight:700;padding:5px 12px;border-radius:14px;">模拟鼠标（已记忆）</span>
+      </div>
+      
+    <div style="width:100%;height:330px;border-radius:18px;background:linear-gradient(160deg,#F7FAFF,#E8F1FF);position:relative;overflow:hidden;border:1px solid rgba(43,107,255,0.14);">
+      <div style="height:48px;background:#fff;display:flex;align-items:center;padding:0 18px;gap:12px;border-bottom:1px solid #E6EEFB;">
+        <div style="width:20px;height:20px;border-radius:6px;background:#E8F0FF;"></div>
+        <div style="flex:1;height:26px;border-radius:13px;background:#F1F5FC;"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:18px;">
+        <div style="height:110px;border-radius:14px;background:linear-gradient(145deg,#DBEAFE,#93C5FD);"></div>
+        <div style="height:110px;border-radius:14px;background:linear-gradient(145deg,#CFFAFE,#67E8F9);border:2.5px solid #2B6BFF;"></div>
+        <div style="height:110px;border-radius:14px;background:linear-gradient(145deg,#FCE7F3,#F9A8D4);"></div>
+        <div style="height:80px;border-radius:14px;background:#fff;"></div>
+        <div style="height:80px;border-radius:14px;background:#fff;"></div>
+        <div style="height:80px;border-radius:14px;background:#fff;"></div>
+      </div>
+      <div style="position:absolute; pointer-events:none;left:330px; top:114px;width:80px;height:82px;"><svg width="80" height="82" viewBox="0 0 80 82"><g transform="translate(30,28) scale(1.1)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#0B1E4B" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#EAF1FF" opacity="0.85"/></g></svg></div>
+    </div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <b style="font-size:19px;color:#17253F;">外屏（显示器）· 前台：视界 MPV</b>
+        <span style="background:#F1F5F9;color:#475569;font-size:13px;font-weight:700;padding:5px 12px;border-radius:14px;">TV 原生（默认原生）</span>
+      </div>
+      
+    <div style="width:100%;height:330px;border-radius:18px;background:#0B1220;position:relative;overflow:hidden;border:8px solid #1E293B;padding:22px;">
+      <div style="color:#E2E8F0;font-size:18px;font-weight:700;margin-bottom:20px;">视界 MPV · TV 模式界面</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:18px;"><div style="height:112px;border-radius:14px;background:linear-gradient(145deg,#1E293B,#334155);"></div><div style="height:112px;border-radius:14px;background:linear-gradient(145deg,#1E293B,#334155);box-shadow:0 0 0 4px #2B6BFF, 0 0 24px rgba(43,107,255,0.55);transform:scale(1.05);border:2px solid #93C5FD;"></div><div style="height:112px;border-radius:14px;background:linear-gradient(145deg,#1E293B,#334155);"></div></div>
+      <div style="color:#64748B;font-size:12px;margin-top:24px;">原生方向键移动蓝色焦点框 · OK 播放（此 App 无鼠标光标）</div>
+    </div>
+    </div>
+  </div>
+  <!-- 路由流程 -->
+  <div style="margin-top:26px;background:#fff;border-radius:22px;padding:20px 26px;box-shadow:0 8px 24px rgba(23,37,63,0.06);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+    <div class="flow-node" style="background:#17253F;color:#fff;min-width:210px;"><b>遥控器按键</b><span>同一时刻只作用于一屏</span></div>
+    <div style="color:#2B6BFF;"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M14 6l6 6-6 6"/></svg></div>
+    <div class="flow-node" style="background:#EEF4FF;color:#1E3A8A;min-width:330px;"><b>① 看「当前操控屏」 control_ext</b><span>长按 ≡ 切平板/外屏；全屏监视时固定为外屏</span></div>
+    <div style="color:#2B6BFF;"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M14 6l6 6-6 6"/></svg></div>
+    <div class="flow-node" style="background:#EEF4FF;color:#1E3A8A;min-width:330px;"><b>② 查该屏前台 App 的 input_mode_包名</b><span>长按返回 0.6s 切换并立即写入记忆</span></div>
+    <div style="color:#2B6BFF;"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M14 6l6 6-6 6"/></svg></div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <span style="background:#2B6BFF;color:#fff;font-size:13px;font-weight:700;padding:7px 16px;border-radius:12px;">pointer → 鼠标引擎</span>
+      <span style="background:#E2E8F0;color:#334155;font-size:13px;font-weight:700;padding:7px 16px;border-radius:12px;">native → 原生直通</span>
+    </div>
+  </div>
+  <!-- 默认与记忆规则 -->
+  <div style="margin-top:20px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;">
+    <div class="mini-spec"><b>初次默认（未手动切过）</b><span>TV 应用（Leanback 入口，如视界 MPV / TV 版视频）默认原生；普通触摸应用默认原生但长按 ‹ 一次即切鼠标并永久记住该包名。</span></div>
+    <div class="mini-spec"><b>切 App / 回桌面自动适配</b><span>例如 Via 记住鼠标、MPV 记住原生：在 Via 里开鼠标回主页，自家桌面默认原生（或也按它自己的记忆），再进 Via 自动恢复鼠标。</span></div>
+    <div class="mini-spec"><b>长按 ‹ 切换时解除锁定</b><span>每次切换模式或离开 App，立即结束未放下的拖动触点（补 UP）、退出滚动锁，光标重置为普通鼠标态并保存归属。</span></div>
+  </div>
+  <div class="corner-tag">规则板 ⑤ 双屏互不干扰 + 按包名持久化记忆</div>
+</div></div></div>
+        </div>
+        <div class="sec" id="b26">
+          <div class="sec-head"><span class="num">26</span><h2>⑥ 全屏监视器鼠标、状态机与技术路径</h2><p>全屏监视时鼠标目标固定外屏，光标画在外屏同步回显到平板；状态互斥与守护落地路径说明（本轮不改代码）。</p></div>
+          <div class="m-shot"><div class="m-shot-in">
+<div class="board board-pad">
+  <div class="b-kicker">FULLSCREEN MONITOR &amp; IMPLEMENTATION</div>
+  <div class="b-title">全屏监视器同样支持鼠标 · 状态机与底层落地路径</div>
+  <div style="margin-top:22px;display:grid;grid-template-columns:1.35fr 1fr;gap:30px;align-items:start;">
+    <div>
+      <!-- 平板机身 -->
+      <div style="background:#1E293B;border-radius:30px;padding:14px;box-shadow:0 20px 44px rgba(15,23,42,0.2);">
+        <div style="height:490px;border-radius:18px;background:#F8FAFC;position:relative;overflow:hidden;">
+          <!-- 回显的外屏网页 -->
+          <div style="height:54px;background:#fff;border-bottom:1px solid #E2E8F0;display:flex;align-items:center;padding:0 20px;gap:12px;">
+            <div style="color:#94A3B8;font-size:14px;">‹</div>
+            <div style="flex:1;height:28px;border-radius:14px;background:#F1F5F9;padding:0 14px;display:flex;align-items:center;font-size:12px;color:#64748B;">https://example.com/news</div>
+          </div>
+          <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:20px;padding:20px 26px;">
+            <div>
+              <div style="height:160px;border-radius:16px;background:linear-gradient(130deg,#1D4ED8,#60A5FA);"></div>
+              <div style="height:16px;width:80%;background:#E2E8F0;border-radius:8px;margin-top:16px;"></div>
+              <div style="height:16px;width:65%;background:#E2E8F0;border-radius:8px;margin-top:10px;"></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div style="height:74px;border-radius:12px;background:#EEF4FF;border:2px solid rgba(43,107,255,0.4);"></div>
+              <div style="height:74px;border-radius:12px;background:#F1F5F9;"></div>
+              <div style="height:74px;border-radius:12px;background:#F1F5F9;"></div>
+            </div>
+          </div>
+          <div style="position:absolute; pointer-events:none;left:581px; top:91px;width:92px;height:94px;"><svg width="92" height="94" viewBox="0 0 92 94"><g transform="translate(37,35) scale(1.35)"><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round"/><path d="M0,0 L21,23 L13.5,23.2 L17.2,31.5 L12,33.8 L8.6,25.2 L0,29 Z" fill="#2B6BFF" stroke="#0B1E4B" stroke-width="4.2" stroke-linejoin="round"/><path d="M2.5,5 L2.5,21 L9.5,18.5 Z" fill="#EAF1FF" opacity="0.85"/></g></svg></div>
+          <!-- 右上角唯一退出全屏钮 -->
+          <div style="position:absolute;right:20px;top:64px;background:#2B6BFF;color:#fff;font-size:13px;font-weight:700;padding:9px 16px;border-radius:20px;box-shadow:0 6px 16px rgba(43,107,255,0.3);display:flex;align-items:center;gap:6px;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M9 3v6H3M15 21v-6h6M3 15l6-6M21 9l-6 6"/></svg>退出全屏</div>
+          <!-- 顶部切换提示胶囊 -->
+          <div style="position:absolute;left:50%;transform:translateX(-50%);top:16px;background:rgba(23,37,63,0.88);color:#fff;font-size:13px;font-weight:600;padding:9px 18px;border-radius:20px;">已为外屏开启模拟鼠标 · 仅作用于外屏</div>
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:#4A5B7C;margin-top:12px;line-height:1.6;">
+        <b>全屏监视 = 只有一面扩展屏：</b>鼠标光标与点击注入全部指向外屏 displayId；光标画在外屏物理屏上，平板通过抓帧自然看到同一光标，接电视/显示器的人也同步看到。长按 ≡ 仍是「交还主屏 + 退全屏留小窗」，不受鼠标模式影响。
+      </div>
+    </div>
+    <div>
+      
+    <div style="display:flex;flex-direction:column;gap:11px;">
+      <div style="background:#EEF2F8;border:1.5px solid #D5DEEA;border-radius:16px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;">
+        <b style="font-size:19px;color:#17253F;">原生遥控</b><span style="font-size:12px;color:#64748B;">长按返回 0.6s ↓</span>
+      </div>
+      <div style="background:#2B6BFF;color:#fff;border-radius:16px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;">
+        <b style="font-size:19px;">普通鼠标态</b><span style="font-size:12px;opacity:0.9;">短按 ≡ → 滚动锁 ｜ 长按 OK → 拖动锁</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div style="background:#ECFDF5;border:1.5px solid #99F6E4;border-radius:16px;padding:12px 14px;">
+          <b style="font-size:17px;color:#0F766E;">滚动锁定</b>
+          <div style="font-size:11.5px;color:#0F766E;margin-top:4px;">≡ 或 短按‹ 解锁</div>
+        </div>
+        <div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:16px;padding:12px 14px;">
+          <b style="font-size:17px;color:#B45309;">拖动锁</b>
+          <div style="font-size:11.5px;color:#B45309;margin-top:4px;">再按 OK 放下 · ‹ 取消</div>
+        </div>
+      </div>
+      <div style="background:#FFF8EB;border:2px solid #F59E0B;border-radius:16px;padding:11px 18px;display:flex;align-items:center;justify-content:space-between;">
+        <b style="font-size:16px;color:#B45309;">任意鼠标子态长按 ‹ 0.6s</b><span style="font-size:12.5px;font-weight:700;color:#B45309;">→ 回原生遥控</span>
+      </div>
+    </div>
+      <div style="margin-top:14px;background:#F8FAFF;border:1px solid #E3ECFF;border-radius:16px;padding:12px 16px;font-size:12.5px;color:#3A5178;line-height:1.65;">
+        <b style="color:#2B6BFF;">提示条 &amp; 触屏互斥</b>：情境提示条只在手柄/遥控模式出现，手指一触屏立即进入 touchMode 并同时隐藏鼠标光标与提示条；下次遥控方向键自动唤醒光标。
+      </div>
+    </div>
+  </div>
+  <!-- 落地技术路线 -->
+  <div style="margin-top:20px;background:#17253F;color:#E2E8F0;border-radius:20px;padding:16px 24px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px;">
+    <div><div style="color:#7DD3FC;font-size:13px;font-weight:700;">1. 按键捕获（已就绪）</div><div style="font-size:12px;color:#B6C6E4;margin-top:4px;line-height:1.5;">HomeKeyDaemon 已独占 grab 遥控节点，新增长按返回0.6s计时与鼠标态短按≡/OK长短按分支；语音键仍忽略。</div></div>
+    <div><div style="color:#7DD3FC;font-size:13px;font-weight:700;">2. 鼠标引擎</div><div style="font-size:12px;color:#B6C6E4;margin-top:4px;line-height:1.5;">移植精简 PointerController 进 com.y700.desk（标源 SHA）：目标点+16ms插值、三态互斥、5s隐藏、按包名记忆。</div></div>
+    <div><div style="color:#7DD3FC;font-size:13px;font-weight:700;">3. 注入通道</div><div style="font-size:12px;color:#B6C6E4;margin-top:4px;line-height:1.5;">MonitorDaemon 增 Binder：SOURCE_MOUSE hover/click/wheel；拖动与横滑沿用现有 code20 触摸注入（setDisplayId 到目标屏）。</div></div>
+    <div><div style="color:#7DD3FC;font-size:13px;font-weight:700;">4. 光标绘制（避开坑）</div><div style="font-size:12px;color:#B6C6E4;margin-top:4px;line-height:1.5;">用守护 SurfaceControl 纯几何多边形画箭头（禁 drawText），按目标 display layerStack 放置；实测规避系统原生光标重影。</div></div>
+  </div>
+  <div class="corner-tag" style="background:rgba(23,37,63,0.08);color:#334155;">技术路线仅供后续开发参考 · 本轮代码未动</div>
+</div></div></div>
+        </div>
+  <div id="doc">
+<div class="doc">
+  <div class="doc-card">
+    <h3>一、已拍板交互决策汇总（对应真机落地口径）</h3>
+    <table class="km">
+      <tr><th style="width:180px;">项目</th><th>规则</th></tr>
+      <tr><td>切换原生 / 鼠标</td><td><b style="color:#60A5FA">长按「返回 ‹」0.6s</b>（单键、非复合键，语音键不占用）</td></tr>
+      <tr><td></td><td>由 HomeKeyDaemon 计时：按下返回开始计 0.6s，期间若松手（&lt;0.6s）松手即发一次 BACK（手感与现在一致）；到 0.6s 触发一次切换并标记 fired，松手吞掉不再发 BACK。鼠标模式下长按 ‹ 同样切回原生。</td></tr>
+      <tr><td>作用范围与记忆</td><td><b style="color:#60A5FA">按 App（包名）记忆 + 快捷键覆盖</b></td></tr>
+      <tr><td colspan="2">SharedPreferences 键沿用老思路 <code>input_mode_&lt;pkg&gt;</code>（<code>native</code> / <code>pointer</code>）。首次默认：TV 应用（含 CATEGORY_LEANBACK_LAUNCHER）为 native，其余默认 native，用户对该 App 长按 ‹ 切到 pointer 后永久记住；自家桌面 com.y700.desk 默认 native（也可手动切 pointer）。</td></tr>
+      <tr><td>普通鼠标态操作</td><td>方向键移光标（单击步长+按住加速，16ms 插值平滑）；OK 短按左键点击；长按 OK 0.45s 进「拖动锁」；短按 ≡ 进「滚动锁定」。</td></tr>
+      <tr><td>滚动锁定态（ScrollLock）</td><td>短按 ≡ 进入/退出。进入后：方向上下走 60Hz AXIS_VSCROLL 滚轮加速+松手惯性（速度快、刷网页/列表顺滑）；方向左右合成 SOURCE_TOUCHSCREEN 横向滑动（只滑光标所在的横向卡片栏，避免误切顶部 ViewPager Tab）；OK 点击禁用防误触；<b>再按 ≡ 或短按返回 ‹ 立即解锁</b>回普通鼠标态。</td></tr>
+      <tr><td>拖动锁态（按住左键锁）</td><td>长按 OK 0.45s 进入：在光标处发 SOURCE_TOUCHSCREEN DOWN；方向键移动发 MOVE；再按一下 OK 发 UP 放下（若全程没按方向键，从进入到放下超过触摸长按时长，App 自然视为长按弹菜单）；短按 ‹ 发 UP/CANCEL 取消本次拖动。</td></tr>
+      <tr><td>不变的全局键</td><td>房子短按=当前屏主页 / 长按=任务栏；≡ 长按 0.52s=切控制权（全屏监视下=退出全屏留小窗并交还主屏）；音量 ±=系统音量；电源=系统电源；<b>语音键（内核63）完全留空给后续</b>（当前已被守护 grab 忽略，不会弹系统助手）。</td></tr>
+      <tr><td>鼠标态提示条</td><td>沿用现有情境键位提示条机制：仅手柄/遥控模式（非 touchMode）显示；手指一触屏立即隐藏光标与提示条，下次遥控/手柄有效按键恢复。光标本身 5 秒空闲自动隐藏、一动即原位亮起。</td></tr>
+    </table>
+  </div>
+  <div class="doc-card">
+    <h3>二、边界与安全设计（吸取老版与新桌面实测经验）</h3>
+    <ul>
+      <li><b>无长按粘连</b>：守护因进程被杀/拔线/关闭鼠标时，若正处于拖动锁，必须向目标屏补发 ACTION_UP，避免下层 App 一直处于手指按住状态。</li>
+      <li><b>状态不跨 App 残留</b>：记忆的是「普通鼠标 / 原生」这一模式；拖动锁、滚动锁属于临时子态，离开当前 App、按房子回桌面、切操控屏时自动复位到普通鼠标态。</li>
+      <li><b>全屏监视优先级最高</b>：MonitorActivity 全屏期间主屏视为不存在，鼠标光标、点击、滚动全部指向外屏 extId；长按返回 0.6s 切换的是「外屏前台 App 的鼠标模式」。若外屏是自家桌面且为原生，则按键仍按外屏原生桌面路由（本版已修好的 control_ext 一致逻辑不破坏）。</li>
+      <li><b>光标与焦点框互斥</b>：某块屏处于鼠标模式时，自家桌面（DeskView）不画方向键蓝焦点框和「● 当前操控：xx」原生提示，改由鼠标光标 + 鼠标提示条接管，避免双套视觉打架。</li>
+    </ul>
+  </div>
+  <div class="doc-card">
+    <h3>三、实现时的真机验证点（后续开发阶段再跑，本轮不动代码）</h3>
+    <ul>
+      <li><b>避免「双光标」</b>：注入 SOURCE_MOUSE 的 HOVER 事件后，检查 Android 系统是否同时在屏幕上画出系统默认小鼠标指针。若出现双光标，优先方案：移动 hover 仍注入（看能否隐藏系统 PointerIcon），不行则点击与移动统一用 SOURCE_TOUCHSCREEN（DOWN/UP/短滑）+ 自绘高亮箭头，滚轮保留 SOURCE_MOUSE 或改用触摸甩动（在部分不响应滚轮的国产 App 上反而更通用）。</li>
+      <li><b>光标绘制位置</b>：守护进程在目标屏用 SurfaceControl 纯几何 Path 画箭头（AGENTS #12 已验证 SurfaceControl 在 root app_process 可用；严禁 drawText、严禁 lockHardwareCanvas 画 App 的 Surface）。主屏 display 0 和外屏 extId 分别用各自 layerStack。</li>
+      <li><b>按包名前台跟踪</b>：守护需要轻量知道目标屏当前前台包名（可由 App 侧 AccessibilityService 或轮询 dumpsys 窗口焦点低频同步到守护），只有「原生直通」或「鼠标接管」明确时守护才拦截方向/OK 做鼠标动作，防止守护提前把键吞了导致普通 App 卡死。</li>
+    </ul>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+function fitShots() {
+  document.querySelectorAll('.m-shot').forEach(function(box) {
+    var w = box.clientWidth;
+    var s = w / 1520;
+    var inner = box.querySelector('.m-shot-in');
+    inner.style.transform = 'scale(' + s + ')';
+    box.style.height = Math.round(952 * s) + 'px';
+  });
+}
+window.addEventListener('resize', fitShots);
+window.addEventListener('load', fitShots);
+fitShots();
+</script>
+</body></html>
