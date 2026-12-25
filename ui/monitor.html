@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Y700 Desk · 外屏画面回显 UI 设计稿 v0.1</title>
+<style>
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+  :root { --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  body { font-family: var(--font); background: #1a2234; color: #eef3fc; overflow: auto; user-select: none; }
+  body.capture { background: transparent; }
+  body.capture .toolbar { display: none !important; }
+  body.capture #stage { margin: 0; width: auto; height: auto; }
+
+  .toolbar {
+    position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 1000;
+    display: flex; align-items: center; gap: 8px; background: rgba(18, 26, 44, 0.94);
+    backdrop-filter: blur(12px); padding: 9px 14px; border-radius: 16px;
+    border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    font-size: 12.5px; white-space: nowrap; max-width: 97vw; flex-wrap: wrap; justify-content: center;
+  }
+  .toolbar .grp { display: flex; align-items: center; gap: 3px; background: rgba(255,255,255,0.06); padding: 3px; border-radius: 10px; }
+  .toolbar button { border: none; background: transparent; color: #c6d4ec; font-family: var(--font); font-size: 12px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+  .toolbar button.active { background: #3b82ff; color: #fff; font-weight: 500; }
+  .toolbar .sep { width: 1px; height: 20px; background: rgba(255,255,255,0.14); }
+  .toolbar .gstat { font-size: 11.5px; color: #8fb8ff; }
+
+  #stage { margin-top: 68px; display: flex; align-items: center; justify-content: center; width: 100vw; height: calc(100vh - 68px); }
+
+  .screen { position: relative; overflow: hidden; font-family: var(--font); --blue: #2b6bff; --blue-strong: #1f56e0; --blue-soft: rgba(43,107,255,0.12); --blue-glow: rgba(43,107,255,0.28); }
+  .screen.light {
+    --text-main: #17253f; --text-sub: #637292; --text-faint: #94a2bf;
+    --glass: rgba(255,255,255,0.72); --glass-strong: rgba(255,255,255,0.90);
+    --glass-border: rgba(43,107,255,0.13); --focus-bg: rgba(255,255,255,0.92);
+    --hint-bg: rgba(255,255,255,0.86); --key-badge-bg: #2b6bff; --key-badge-fg: #ffffff;
+  }
+  .screen.dark {
+    --blue: #5ea2ff; --blue-strong: #3b86ff; --blue-soft: rgba(94,162,255,0.15); --blue-glow: rgba(94,162,255,0.35);
+    --text-main: #edf4ff; --text-sub: #9bb2d6; --text-faint: #6f89b2;
+    --glass: rgba(22,39,68,0.62); --glass-strong: rgba(24,43,76,0.88);
+    --glass-border: rgba(130,180,255,0.18); --focus-bg: rgba(34,60,106,0.88);
+    --hint-bg: rgba(17,31,57,0.88); --key-badge-bg: #5ea2ff; --key-badge-fg: #0b1730;
+  }
+  .touch-mode .focused { box-shadow: none !important; background: transparent !important; transform: none !important; border-color: transparent !important; }
+
+  .wallpaper { position: absolute; inset: 0; }
+  .light .wallpaper {
+    background:
+      radial-gradient(ellipse 60% 50% at 82% 18%, rgba(122,178,255,0.42), transparent 70%),
+      radial-gradient(ellipse 50% 45% at 15% 85%, rgba(155,205,255,0.50), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 45% 40%, rgba(255,255,255,0.95), rgba(255,255,255,0) 70%),
+      linear-gradient(135deg, #f7faff 0%, #eaf3ff 52%, #dcebff 100%);
+  }
+  .dark .wallpaper {
+    background:
+      radial-gradient(ellipse 65% 55% at 80% 15%, rgba(56,122,235,0.32), transparent 68%),
+      radial-gradient(ellipse 55% 50% at 12% 90%, rgba(38,100,190,0.30), transparent 70%),
+      radial-gradient(ellipse 40% 40% at 50% 45%, rgba(40,80,150,0.20), transparent 70%),
+      linear-gradient(145deg, #0b1529 0%, #102342 55%, #0c1b36 100%);
+  }
+  .wave-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 54px; padding: 0 40px; display: flex; align-items: center; justify-content: space-between; z-index: 5; font-size: 16px; color: var(--text-sub); }
+  .status-left { display: flex; align-items: center; gap: 14px; }
+  .brand { font-weight: 700; color: var(--text-main); letter-spacing: 0.5px; font-size: 17px; }
+  .mode-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 13px; font-weight: 500; border: 1px solid var(--glass-border); }
+  .dark .mode-chip { color: #8ec2ff; }
+  .mode-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .status-right { display: flex; align-items: center; gap: 16px; color: var(--text-main); font-weight: 500; }
+  .st-ico { display: inline-flex; align-items: center; gap: 4px; color: var(--text-sub); }
+  .st-ico.connected { color: var(--blue); }
+
+  .hero-row { position: absolute; left: 48px; right: 48px; top: 78px; height: 184px; display: flex; align-items: center; justify-content: space-between; z-index: 4; }
+  .clock-box { display: flex; flex-direction: column; gap: 4px; }
+  .clock-time { font-size: 82px; font-weight: 300; letter-spacing: -2px; line-height: 1.05; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .clock-date { font-size: 20px; color: var(--text-sub); font-weight: 400; letter-spacing: 0.5px; }
+
+  .ext-card { position: relative; width: 344px; height: 132px; border-radius: 26px; background: var(--glass); backdrop-filter: blur(20px); border: 1px solid var(--glass-border); padding: 22px 24px; display: flex; align-items: center; gap: 18px; box-shadow: 0 8px 30px rgba(43,107,255,0.07); transition: all 0.16s ease; }
+  .ext-card .ext-ico { width: 60px; height: 60px; border-radius: 16px; background: var(--blue-soft); display: flex; align-items: center; justify-content: center; color: var(--blue); flex-shrink: 0; }
+  .ext-title { font-size: 20px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
+  .ext-sub { font-size: 14px; color: var(--text-sub); }
+  .ext-arrow { position: absolute; right: 20px; top: 20px; color: var(--text-faint); font-size: 18px; }
+
+  .focusable { transition: transform 0.16s cubic-bezier(.2,.8,.2,1), background 0.16s, box-shadow 0.16s; }
+  .ext-card.focused, .tile.focused, .chip.focused, .dock-item.focused {
+    background: var(--focus-bg); box-shadow: 0 0 0 3px var(--blue), 0 12px 32px var(--blue-glow);
+  }
+  .ext-card.focused { transform: scale(1.03); }
+
+  .grid-section { position: absolute; left: 48px; right: 48px; top: 278px; z-index: 4; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; padding: 0 4px; }
+  .sec-title { font-size: 21px; font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 10px; }
+  .sec-count { font-size: 14px; font-weight: 400; color: var(--text-faint); }
+  .chips { display: flex; gap: 8px; }
+  .chip { padding: 6px 16px; border-radius: 999px; font-size: 14px; color: var(--text-sub); background: var(--glass); border: 1px solid var(--glass-border); font-weight: 500; }
+  .chip.active { background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .chip.active { color: #9ccaff; }
+
+  .app-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 168px; gap: 14px 20px; }
+  .tile { border-radius: 24px; border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; cursor: pointer; padding-top: 6px; }
+  .tile.focused { transform: translateY(-4px) scale(1.035); border-color: rgba(43,107,255,0.2); }
+  .icon-squircle { width: 86px; height: 86px; border-radius: 23px; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(20,45,95,0.14), inset 0 1px 1px rgba(255,255,255,0.35); position: relative; overflow: hidden; flex-shrink: 0; }
+  .icon-squircle svg { width: 50px; height: 50px; }
+  .app-name { margin-top: 12px; font-size: 18px; font-weight: 500; color: var(--text-main); letter-spacing: 0.2px; }
+
+  .bottom-area { position: absolute; left: 0; right: 0; bottom: 26px; display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 6; }
+  .hint-bar { display: inline-flex; align-items: center; gap: 20px; background: var(--hint-bg); backdrop-filter: blur(16px); border: 1px solid var(--glass-border); border-radius: 999px; padding: 7px 22px; box-shadow: 0 4px 18px rgba(20,45,100,0.08); color: var(--text-sub); font-size: 14px; font-weight: 500; }
+  .hint-item { display: inline-flex; align-items: center; gap: 8px; }
+  .keycap { min-width: 25px; height: 25px; padding: 0 6px; border-radius: 50%; background: var(--key-badge-bg); color: var(--key-badge-fg); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; box-shadow: 0 2px 5px rgba(43,107,255,0.25); }
+  .keycap.pill { border-radius: 8px; font-size: 12px; padding: 0 8px; }
+  .keycap svg { width: 15px; height: 15px; }
+  .keycap.okcap { font-size: 10px; letter-spacing: -0.3px; }
+
+  .dock-bar { display: flex; align-items: center; gap: 18px; background: var(--glass); backdrop-filter: blur(24px); border: 1px solid var(--glass-border); border-radius: 34px; padding: 12px 26px; box-shadow: 0 14px 40px rgba(25,60,140,0.13); }
+  .dock-item { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 22px; position: relative; border: 1.5px solid transparent; }
+  .dock-item .icon-squircle { width: 56px; height: 56px; border-radius: 16px; box-shadow: 0 4px 12px rgba(20,45,95,0.12); }
+  .dock-item .icon-squircle svg { width: 32px; height: 32px; }
+  .dock-item .dock-label { font-size: 13px; margin-top: 6px; color: var(--text-main); font-weight: 500; }
+  .dock-item.focused { transform: translateY(-4px) scale(1.06); }
+  .dock-sep { width: 1.5px; height: 52px; background: var(--glass-border); margin: 0 2px; }
+
+  .drawer { position: absolute; inset: 0; z-index: 30; padding: 64px 48px 34px; background: var(--glass-strong); backdrop-filter: blur(32px); display: none; flex-direction: column; }
+  .drawer.open { display: flex; }
+  .drawer-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; gap: 24px; }
+  .drawer-title { font-size: 30px; font-weight: 600; color: var(--text-main); }
+  .search-pill { flex: 1; max-width: 430px; margin-left: 20px; height: 48px; border-radius: 999px; background: var(--glass); border: 1.5px solid var(--glass-border); display: flex; align-items: center; padding: 0 20px; gap: 10px; color: var(--text-faint); font-size: 16px; }
+  .drawer-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 152px; gap: 16px 14px; flex: 1; padding: 6px 4px; }
+  .drawer .tile { height: 146px; border-radius: 20px; }
+  .drawer .icon-squircle { width: 64px; height: 64px; border-radius: 18px; }
+  .drawer .icon-squircle svg { width: 38px; height: 38px; }
+  .drawer .app-name { margin-top: 8px; font-size: 15px; }
+  .drawer-bottom { display: flex; justify-content: center; padding-top: 8px; }
+
+  /* ===== 任务栏（长按房子键呼出：运行中任务 + 系统资源 + 情境提示条） ===== */
+  .tb-screen { width: 1920px; height: 1080px; }
+  .tb-backdrop { position: absolute; inset: 0; z-index: 3; background: rgba(10,22,46,0.46); }
+  .dark .tb-backdrop { background: rgba(4,10,24,0.58); }
+  .tb-panel { position: absolute; left: 150px; top: 58px; width: 1620px; z-index: 6; border-radius: 44px; background: var(--glass-strong); border: 1px solid var(--glass-border); padding: 40px 54px 38px; box-shadow: 0 34px 90px rgba(8,22,55,0.38); display: flex; flex-direction: column; gap: 20px; }
+  .tb-head { display: flex; align-items: center; justify-content: space-between; }
+  .tb-title-wrap { display: flex; align-items: center; gap: 20px; }
+  .tb-logo { width: 66px; height: 66px; border-radius: 20px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; }
+  .tb-title { font-size: 42px; font-weight: 700; color: var(--text-main); letter-spacing: 1px; line-height: 1.08; }
+  .tb-sub { font-size: 19px; color: var(--text-sub); margin-top: 5px; }
+  .tb-head-right { display: flex; align-items: center; gap: 14px; }
+  .tb-chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); font-size: 18px; font-weight: 600; border: 1px solid var(--glass-border); white-space: nowrap; }
+  .dark .tb-chip { color: #9ccaff; }
+  .tb-clean { display: inline-flex; align-items: center; gap: 10px; padding: 8px 18px 8px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-sub); font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .tb-clean .keycap { min-width: 28px; height: 28px; }
+  .tb-res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+  .tb-res-card { border-radius: 24px; background: var(--glass); border: 1px solid var(--glass-border); padding: 16px 22px; display: flex; flex-direction: column; gap: 7px; }
+  .tb-res-top { display: flex; align-items: center; gap: 10px; font-size: 17px; color: var(--text-sub); font-weight: 500; }
+  .tb-res-ico { width: 30px; height: 30px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .tb-res-val { font-size: 32px; font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .tb-res-val small { font-size: 17px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
+  .tb-res-foot { display: flex; align-items: center; gap: 12px; }
+  .tb-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--blue-soft); overflow: hidden; }
+  .tb-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #58a6ff, var(--blue)); }
+  .tb-bar.warn i { background: linear-gradient(90deg, #ffb648, #f97316); }
+  .tb-res-sub { font-size: 14px; color: var(--text-faint); white-space: nowrap; }
+  .tb-sec-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 2px; }
+  .tb-sec-title { font-size: 23px; font-weight: 700; color: var(--text-main); display: flex; align-items: baseline; gap: 10px; }
+  .tb-sec-title span { font-size: 16px; font-weight: 400; color: var(--text-faint); }
+  .tb-sec-hint { font-size: 16px; color: var(--text-faint); }
+  .tb-tasks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
+  .tb-card { position: relative; border-radius: 24px; background: var(--glass); border: 1.5px solid var(--glass-border); padding: 18px 18px 16px; display: flex; flex-direction: column; min-height: 244px; }
+  .tb-card.focused { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 16px 36px var(--blue-glow); transform: translateY(-4px); }
+  .tb-card.selected { background: var(--focus-bg); border-color: var(--blue); box-shadow: 0 8px 24px var(--blue-glow); }
+  .tb-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
+  .tb-card .icon-squircle { width: 62px; height: 62px; border-radius: 18px; box-shadow: 0 6px 16px rgba(20,45,95,0.14); }
+  .tb-card .icon-squircle svg { width: 36px; height: 36px; }
+  .tb-card-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .tb-card-cur { font-size: 13px; font-weight: 700; color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-card-cur { color: #9ccaff; }
+  .tb-screen-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--blue-soft); color: var(--blue-strong); white-space: nowrap; }
+  .dark .tb-screen-chip { color: #9ccaff; }
+  .tb-screen-chip.tab { background: rgba(13,148,136,0.13); color: #0d9488; }
+  .dark .tb-screen-chip.tab { background: rgba(13,148,136,0.22); color: #5bd6c8; }
+  .tb-card-name { margin-top: 14px; font-size: 22px; font-weight: 700; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-page { margin-top: 5px; font-size: 15px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-card-usage { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--glass-border); display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--text-faint); }
+  .tb-card-usage b { color: var(--text-main); font-weight: 600; margin-left: 3px; }
+  .tb-actions { border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-border); padding: 14px 20px; display: flex; align-items: center; gap: 18px; }
+  .tb-actions-label { font-size: 17px; color: var(--text-sub); white-space: nowrap; }
+  .tb-actions-label b { color: var(--text-main); font-weight: 700; }
+  .tb-actions-row { flex: 1; display: flex; align-items: center; gap: 12px; }
+  .tb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 15px 22px; border-radius: 18px; font-size: 18px; font-weight: 600; color: var(--text-main); background: var(--glass-strong); border: 1.5px solid var(--glass-border); white-space: nowrap; position: relative; }
+  .tb-btn.primary { background: var(--blue); color: #fff; border-color: transparent; box-shadow: 0 8px 22px var(--blue-glow); }
+  .tb-btn.danger { color: #dc3d43; border-color: rgba(220,61,67,0.28); background: rgba(220,61,67,0.07); }
+  .dark .tb-btn.danger { color: #ff8f93; background: rgba(220,61,67,0.14); border-color: rgba(255,143,147,0.28); }
+  .tb-btn.focused { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), 0 12px 28px var(--blue-glow); transform: translateY(-2px); }
+  .tb-btn.primary.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px var(--blue), 0 14px 30px var(--blue-glow); }
+  .tb-btn.danger.focused { border-color: #dc3d43; box-shadow: 0 0 0 3px rgba(220,61,67,0.35), 0 12px 28px rgba(220,61,67,0.20); }
+  .tb-cur-tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-strong); }
+  .dark .tb-cur-tag { color: #9ccaff; }
+  .tb-hint-wrap { position: absolute; left: 0; right: 0; bottom: 40px; z-index: 7; display: flex; justify-content: center; }
+  .tb-screen .hint-bar { font-size: 18px; padding: 11px 32px; gap: 30px; }
+  .tb-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .tb-screen .keycap.pill { font-size: 14px; }
+  .tb-screen .keycap.okcap { font-size: 11.5px; }
+  .tb-screen .keycap svg { width: 17px; height: 17px; }
+  .tb-modal-mask { position: absolute; inset: 0; z-index: 40; background: rgba(6,14,30,0.50); display: flex; align-items: center; justify-content: center; }
+  .tb-modal { width: 760px; border-radius: 36px; background: #f9fbff; border: 1px solid var(--glass-border); box-shadow: 0 30px 80px rgba(5,15,40,0.45); padding: 40px 44px 34px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .dark .tb-modal { background: #152a4b; }
+  .tb-modal-ico { width: 76px; height: 76px; border-radius: 50%; background: rgba(220,61,67,0.10); color: #dc3d43; display: flex; align-items: center; justify-content: center; }
+  .tb-modal-title { margin-top: 18px; font-size: 30px; font-weight: 700; color: var(--text-main); }
+  .tb-modal-desc { margin-top: 10px; font-size: 18px; color: var(--text-sub); line-height: 1.5; }
+  .tb-modal-btns { margin-top: 28px; display: flex; gap: 16px; }
+  .tb-modal-btns .tb-btn { min-width: 200px; padding: 16px 28px; font-size: 19px; }
+  .tb-modal-btns .tb-btn.danger-solid { background: #de3f45; color: #fff; border-color: transparent; box-shadow: 0 8px 22px rgba(222,63,69,0.28); }
+  .tb-modal-btns .tb-btn.danger-solid.focused { box-shadow: 0 0 0 3px var(--focus-bg), 0 0 0 6px #de3f45, 0 14px 30px rgba(222,63,69,0.30); }
+
+  .toast { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); background: rgba(18,30,55,0.90); color: #fff; padding: 12px 26px; border-radius: 999px; font-size: 16px; z-index: 200; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.25); }
+
+  .ext-screen { width: 1920px; height: 1080px; }
+  .ext-clock { position: absolute; left: 110px; top: 88px; z-index: 5; display: flex; flex-direction: column; gap: 10px; }
+  .ext-clock .t { font-size: 128px; font-weight: 300; letter-spacing: -3px; line-height: 1.0; color: var(--text-main); font-variant-numeric: tabular-nums; }
+  .ext-clock .d { font-size: 32px; color: var(--text-sub); font-weight: 400; letter-spacing: 1px; }
+  .ext-dock-wrap { position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .ext-dock { display: flex; align-items: center; gap: 28px; padding: 20px 38px; border-radius: 40px; background: var(--glass); backdrop-filter: blur(26px); border: 1px solid var(--glass-border); box-shadow: 0 20px 60px rgba(15,40,100,0.18); }
+  .ext-dock .dock-item { width: 112px; height: 106px; }
+  .ext-dock .dock-item .icon-squircle { width: 68px; height: 68px; border-radius: 19px; }
+  .ext-dock .dock-item .icon-squircle svg { width: 38px; height: 38px; }
+  .ext-dock .dock-label { font-size: 16px; }
+  .ext-screen .hint-bar { font-size: 17px; padding: 10px 28px; gap: 26px; }
+  .ext-screen .keycap { min-width: 30px; height: 30px; font-size: 15px; }
+  .ext-screen .keycap.pill { font-size: 14px; }
+  .ext-screen .keycap.okcap { font-size: 11.5px; }
+  .ctrl-own-badge { display: inline-flex; align-items: center; gap: 6px; background: var(--blue); color: #fff; border-radius: 999px; padding: 3px 11px; font-size: 12px; font-weight: 600; }
+  .ext-screen .ctrl-own-badge { font-size: 15px; padding: 4px 14px; }
+  .ctrl-switch-key { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 25px; padding: 0 8px; border-radius: 7px; border: 1.5px solid var(--blue); color: var(--blue-strong); font-size: 12px; font-weight: 700; background: var(--blue-soft); }
+  .dark .ctrl-switch-key { color: #9ccaff; }
+  .ext-screen .ctrl-switch-key { height: 30px; font-size: 14px; }
+  .standby-pill {
+    display: inline-flex; align-items: center; gap: 12px; padding: 9px 22px; border-radius: 999px;
+    background: var(--glass); backdrop-filter: blur(16px); border: 1.5px dashed var(--blue);
+    color: var(--text-sub); font-size: 15px; font-weight: 500; box-shadow: 0 4px 18px rgba(20,45,100,0.06);
+  }
+  .standby-pill .dot-gray { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+  .standby-pill b { color: var(--text-main); font-weight: 600; }
+  .ext-screen .standby-pill { font-size: 19px; padding: 12px 30px; gap: 16px; }
+  .ext-screen .standby-pill .ctrl-switch-key { height: 32px; font-size: 15px; }
+
+  .board { width: 1920px; background: #f2f6fd; color: #17253f; padding: 44px 56px; position: relative; overflow: hidden; }
+  .ov-head h1 { font-size: 38px; font-weight: 600; color: #142240; letter-spacing: 0.5px; }
+  .ov-head p { font-size: 20px; color: #5b6d8f; margin-top: 8px; }
+  .ov-cards { display: flex; gap: 40px; margin-top: 32px; }
+  .ov-panel { flex: 1; background: #fff; border-radius: 28px; padding: 26px; box-shadow: 0 12px 36px rgba(30,60,120,0.07); border: 1px solid rgba(43,107,255,0.10); }
+  .ov-panel h2 { font-size: 24px; font-weight: 600; color: #17253f; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
+  .ov-panel .sub { font-size: 16px; color: #637292; margin-bottom: 18px; }
+  .device-frame { border-radius: 20px; overflow: hidden; position: relative; box-shadow: 0 6px 20px rgba(0,0,0,0.14); }
+  .ov-badges { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .ov-badge { background: #eef4ff; color: #245de6; padding: 7px 14px; border-radius: 10px; font-size: 16px; font-weight: 500; }
+  .ov-bottom { display: flex; gap: 26px; margin-top: 26px; }
+  .ov-box { flex: 1; background: #fff; border-radius: 22px; padding: 22px 26px; border: 1px solid rgba(43,107,255,0.10); }
+  .ov-box h3 { font-size: 21px; color: #17253f; margin-bottom: 12px; }
+  .ov-box ul { list-style: none; font-size: 16px; color: #4d5d7d; line-height: 1.85; }
+
+
+  body { background: #eaf0fa; }
+  .m-nav { position: sticky; top: 0; z-index: 1000; background: rgba(248,251,255,.94); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(43,107,255,.14); padding: 11px 22px; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 4px 18px rgba(30,60,120,.06); }
+  .m-nav a { text-decoration: none; color: #245de6; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: rgba(43,107,255,.07); }
+  .m-nav a:hover { background: rgba(43,107,255,.16); }
+  .m-wrap { max-width: 1260px; margin: 0 auto; padding: 34px 26px 80px; }
+  .m-hero { background: linear-gradient(135deg,#ffffff 0%,#e9f2ff 100%); border: 1px solid rgba(43,107,255,.16); border-radius: 28px; padding: 32px 38px 28px; box-shadow: 0 14px 40px rgba(30,60,120,.08); }
+  .m-hero h1 { font-size: 34px; color: #142240; font-weight: 800; letter-spacing: .5px; }
+  .m-hero .sub { margin-top: 10px; color: #55688a; font-size: 15.5px; line-height: 1.75; }
+  .m-badges { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+  .m-badge { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px; background: #eaf2ff; color: #245de6; font-size: 13.5px; font-weight: 700; }
+  .m-badge.green { background: #e3f7f3; color: #0d9488; }
+  .m-badge.grey { background: #eef1f7; color: #637292; }
+  .m-badge.amber { background: #fef3c7; color: #b45309; }
+  .m-sec { margin-top: 44px; }
+  .m-sec-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .m-sec-head h2 { font-size: 24px; color: #142240; font-weight: 800; display: flex; align-items: center; gap: 11px; }
+  .m-sec-head h2 .num { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 10px; background: #2b6bff; color: #fff; font-size: 15px; }
+  .m-sec-head .tag { font-size: 13.5px; color: #637292; font-weight: 600; }
+  .m-shot { width: 100%; position: relative; border-radius: 22px; overflow: hidden; box-shadow: 0 16px 44px rgba(25,55,120,.16); border: 1px solid rgba(43,107,255,.14); background: #dfe8f6; }
+  .m-shot::before { content: ""; display: block; padding-top: 62.63158%; }
+  .m-shot-in { position: absolute; left: 0; top: 0; width: 1520px; height: 952px; transform-origin: top left; }
+  .m-cap { margin-top: 10px; font-size: 14.5px; color: #637292; line-height: 1.8; padding: 0 4px; }
+  .m-cap b { color: #17253f; }
+  .m-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .m-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 980px) { .m-grid2, .m-grid3 { grid-template-columns: 1fr; } }
+  .m-card { background: #fff; border-radius: 22px; border: 1px solid rgba(43,107,255,.13); padding: 24px 28px; box-shadow: 0 10px 30px rgba(30,60,120,.05); }
+  .m-card h3 { font-size: 19px; color: #142240; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; gap: 9px; }
+  .m-card h3::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #2b6bff; display: inline-block; }
+  .m-card ul, .m-card ol { margin: 0; padding-left: 20px; color: #4b5d7e; font-size: 14.8px; line-height: 1.95; }
+  .m-card li b { color: #17253f; }
+  .m-tbl { width: 100%; border-collapse: collapse; font-size: 14.8px; background: #fff; border-radius: 22px; overflow: hidden; box-shadow: 0 10px 30px rgba(30,60,120,.05); border: 1px solid rgba(43,107,255,.12); }
+  .m-tbl th { background: #f2f6ff; color: #3b4f75; font-weight: 800; text-align: left; padding: 14px 18px; border-bottom: 1px solid #e3ebfb; }
+  .m-tbl td { padding: 13px 18px; border-bottom: 1px solid #edf2fc; color: #4b5d7e; line-height: 1.7; vertical-align: top; }
+  .m-tbl tr:last-child td { border-bottom: none; }
+  .m-tbl td b { color: #17253f; }
+  .m-flow { display: flex; align-items: stretch; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 18px; }
+  .m-node { flex: 1; min-width: 170px; background: #fff; border: 1.5px solid rgba(43,107,255,.2); border-radius: 20px; padding: 18px 18px; text-align: center; box-shadow: 0 8px 24px rgba(30,60,120,.05); }
+  .m-node .t { font-size: 16.5px; font-weight: 800; color: #142240; }
+  .m-node .s { font-size: 13px; color: #637292; margin-top: 6px; line-height: 1.55; }
+  .m-node.hl { background: #2b6bff; border-color: #2b6bff; }
+  .m-node.hl .t { color: #fff; } .m-node.hl .s { color: #dbe9ff; }
+  .m-arrow { display: flex; align-items: center; color: #2b6bff; font-size: 22px; font-weight: 800; }
+  code { font-family: Consolas, "Courier New", monospace; background: #eef4ff; color: #1f56e0; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+  .m-code { font-family: Consolas, monospace; background: #0f1d38; color: #dbe9ff; border-radius: 16px; padding: 18px 22px; font-size: 13.5px; line-height: 1.8; white-space: pre-wrap; }
+  .m-q { background: #fff8eb; border: 1.5px solid rgba(245,158,11,.35); border-radius: 22px; padding: 24px 28px; }
+  .m-q h3 { color: #92400e; font-size: 20px; margin-bottom: 12px; }
+  .m-q ol { padding-left: 22px; color: #5b4b2e; font-size: 15px; line-height: 1.95; }
+  .m-q li b { color: #78350f; }
+  body.cap { background: transparent; margin: 0; padding: 0; overflow: hidden; }
+  body.cap .m-nav, body.cap .m-wrap, body.cap #cap-root { display: block; }
+
+</style>
+</head>
+<body>
+
+    
+    <div class="m-nav">
+      <a href="#sec1">① 入口弹窗</a><a href="#sec2">② 小窗预览</a><a href="#sec3">③ 全屏触屏</a>
+      <a href="#sec4">④ 全屏遥控</a><a href="#sec5">⑤ 保护画面</a><a href="#sec6">⑥ 拔线兜底</a>
+      <a href="#flow">规格对照</a><a href="#keys">键位触控</a><a href="#tech">技术路线</a><a href="#confirm">待确认 4 点</a>
+    </div>
+    <div class="m-wrap">
+      <div class="m-hero">
+        <h1>外屏画面回显（平板监视器）· UI 设计稿 v0.1</h1>
+        <div class="sub">入口：平板首页右上角「外接显示器」卡片 → 弹窗内新增「外屏画面回显」区块（小窗预览 + 全屏预览）。<br/>回显采用已验证的 <b>Pull 拉帧抓帧</b>（直抓物理外接屏 → App 进程内画自己的 Surface），不是虚拟屏镜像；全屏模式支持手指直接触屏操控外接屏。</div>
+        <div class="m-badges">
+          <span class="m-badge">入口：右上角「外接显示器」弹窗内</span>
+          <span class="m-badge green">Pull 拉帧 · 60fps · 非 VD 方案</span>
+          <span class="m-badge">小窗预览（仅看） / 全屏触屏直控</span>
+          <span class="m-badge grey">老项目仅作代码参考 · 新 desk 独立闭环</span>
+          <span class="m-badge amber">设计评审稿 · 工程代码未改动</span>
+        </div>
+      </div>
+      
+        <section class="m-sec" id="sec1">
+          <div class="m-sec-head"><h2><span class="num">1</span>入口：首页「外接显示器」点击后的弹窗</h2><span class="tag">浅色 · 小米遥控器接入态（默认焦点在全屏预览）</span></div>
+          <div class="m-shot"><div class="m-shot-in"><div class="screen light" style="width:1520px;height:952px"><div class="wallpaper"></div><svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
+      <path d="M-40 730 C300 610 560 840 960 710 C1240 618 1410 690 1560 630 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.55)"/>
+      <path d="M-40 790 C340 710 700 880 1080 770 C1310 700 1460 750 1560 720 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.32)"/>
+    </svg>
+    <div style="position:absolute;left:40px;right:40px;top:0;height:57px;display:flex;align-items:center;justify-content:space-between;z-index:5">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span style="font-size:17px;font-weight:700;color:#17253F">Y700 Desk</span>
+        <span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:rgba(43,107,255,0.12);color:#2B6BFF;display:inline-flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#2B6BFF"></span>扩展模式</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;color:#637292;font-size:15px;font-weight:600">
+        <span style="display:inline-flex;color:#2B6BFF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="3"/><circle cx="12" cy="7.5" r="1.6"/><path d="M10 13h4M10 16.5h4"/></svg></span>
+        <span style="display:inline-flex;color:#637292"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#637292" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.8 16a6 6 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1.2" fill="#637292" stroke="none"/></svg></span>
+        <span style="display:inline-flex;align-items:center;gap:5px;color:#17253F"><span style="font-size:14px">82%</span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17253F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5" y="9.5" width="11" height="5" rx="1" fill="#17253F" stroke="none"/></svg></span>
+        <span style="color:#17253F">16:48</span>
+      </div>
+    </div><div style="position:absolute;left:48px;top:96px;color:#17253F;font-size:82px;font-weight:300;letter-spacing:-2px;line-height:1.05">16:48</div><div style="position:absolute;left:48px;top:190px;color:#637292;font-size:20px">12月25日  星期五</div>
+    <div style="position:absolute;left:1128px;top:104px;width:344px;height:132px;border-radius:26px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);">
+      <div style="position:absolute;left:22px;top:36px;width:60px;height:60px;border-radius:16px;background:rgba(43,107,255,0.12);display:flex;align-items:center;justify-content:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+      <div style="position:absolute;left:100px;top:30px;font-size:20px;font-weight:700;color:#17253F">外接显示器</div>
+      <div style="position:absolute;left:100px;top:62px;font-size:14px;color:#637292;font-weight:400;white-space:nowrap">已连接 · 2560×1440 120Hz</div>
+      <div style="position:absolute;right:22px;top:16px;font-size:22px;color:#94A2BF">›</div>
+    </div><div style="position:absolute;left:48px;top:318px;font-size:21px;font-weight:700;color:#17253F">常用应用</div><div style="position:absolute;left:160px;top:322px;font-size:14px;color:#94A2BF">左右滑动翻页 · 长按拖到 Dock</div><div style="position:absolute;left:139.4px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">哔哩哔哩</div><div style="position:absolute;left:139.4px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">Via</div><div style="position:absolute;left:428.2px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#2dd4bf,#0d9488)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M20 15l18 11-18 11z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">视界 MPV</div><div style="position:absolute;left:428.2px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">图库</div><div style="position:absolute;left:717.0px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">超级文件</div><div style="position:absolute;left:717.0px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">微信</div><div style="position:absolute;left:1005.8px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">音乐</div><div style="position:absolute;left:1005.8px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#38bdf8,#0284c7)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="15" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M11 26h30M26 11c6 5 6 25 0 30M26 11c-6 5-6 25 0 30" fill="none" stroke="#fff" stroke-width="2"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">浏览器</div><div style="position:absolute;left:1294.6px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#818cf8,#4f46e5)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M16 34a7 7 0 0 1-1-13.8A9 9 0 0 1 32 18a7 7 0 0 1 4 13.2z" fill="#fff" transform="translate(-2,-1) scale(0.95)"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">网盘</div><div style="position:absolute;left:1294.6px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fbbf24,#f59e0b)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M15 13h18a3 3 0 0 1 3 3v21H18a3 3 0 0 1-3-3z" fill="#fff"/><path d="M19 20h12M19 25h12" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">阅读</div>
+    <div style="position:absolute;left:50%;transform:translateX(-50%);top:806px;height:120px;border-radius:34px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);box-shadow:0 14px 40px rgba(25,60,140,0.13);display:flex;align-items:center;padding:0 22px;gap:10px">
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">Via</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">图库</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">超级文件</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">哔哩哔哩</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">微信</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">音乐</span></div>
+      <div style="width:1.5px;height:54px;background:rgba(43,107,255,0.13);margin:0 8px"></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><g fill="#2b6bff"><rect x="12" y="12" width="11" height="11" rx="3"/><rect x="29" y="12" width="11" height="11" rx="3"/><rect x="12" y="29" width="11" height="11" rx="3"/><rect x="29" y="29" width="11" height="11" rx="3"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">全部应用</span></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="9" fill="none" stroke="#2b6bff" stroke-width="3.5"/><g stroke="#2b6bff" stroke-width="3.5" stroke-linecap="round"><path d="M26 11v4M26 37v4M11 26h4M37 26h4M15.4 15.4l2.8 2.8M31.8 31.8l2.8 2.8M36.6 15.4l-2.8 2.8M20.2 31.8l-2.8 2.8"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">桌面设置</span></div>
+    </div><div style="position:absolute;left:0;right:0;top:772px;display:flex;justify-content:center;z-index:7;pointer-events:none"><div style="display:inline-flex;align-items:center;gap:24px;background:rgba(255,255,255,0.86);backdrop-filter:blur(16px);border:1px solid rgba(43,107,255,0.14);border-radius:999px;padding:7px 22px;box-shadow:0 4px 18px rgba(20,45,100,.10);color:#637292;font-size:14px;font-weight:500"><span style="display:inline-flex;align-items:center;gap:8px"><span style="min-width:27px;height:27px;border-radius:50%;background:#2B6BFF;color:#FFFFFF;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px">OK</span><span>打开</span></span><span style="display:inline-flex;align-items:center;gap:8px"><span style="height:27px;border-radius:8px;background:#2B6BFF;color:#FFFFFF;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 9px">长按OK</span><span>应用菜单</span></span><span style="display:inline-flex;align-items:center;gap:8px"><span style="height:27px;border-radius:8px;background:#2B6BFF;color:#FFFFFF;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 9px">≡</span><span>桌面设置</span></span><span style="display:inline-flex;align-items:center;gap:8px"><span style="min-width:27px;height:27px;border-radius:50%;background:#2B6BFF;color:#FFFFFF;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px">↩</span><span>返回</span></span></div></div>
+    <div style="position:absolute;inset:0;background:rgba(10,22,44,0.47);z-index:20"></div>
+    <div style="position:absolute;left:200px;top:118px;width:1120px;height:716px;border-radius:32px;background:rgba(248,251,255,0.97);border:1.8px solid rgba(43,107,255,0.13);box-shadow:0 6px 10px rgba(0,0,0,0.15),0 32px 80px rgba(15,35,80,0.32);z-index:25">
+      <div style="position:absolute;left:40px;top:30px;font-size:28px;font-weight:700;color:#17253F">外接显示器</div>
+      <div style="position:absolute;left:40px;top:72px;font-size:15px;color:#637292">已连接：2560×1440 120Hz · 外屏当前：Y700 Desk 扩展桌面</div>
+      <div style="position:absolute;right:32px;top:40px;font-size:15px;color:#94A2BF">返回键关闭</div>
+      
+    <div style="position:absolute;left:40px;top:108px;width:1040px;height:172px;border-radius:24px;background:linear-gradient(120deg, rgba(43,107,255,0.11), rgba(43,107,255,0.04));border:2px solid rgba(43,107,255,0.30)">
+      <div style="position:absolute;left:26px;top:24px;width:56px;height:56px;border-radius:16px;background:rgba(43,107,255,0.12);display:flex;align-items:center;justify-content:center"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="6" height="5" rx="1" fill="#2B6BFF" stroke="none"/></svg></div>
+      <div style="position:absolute;left:98px;top:22px;font-size:22px;font-weight:700;color:#17253F">外屏画面回显（平板监视器）</div>
+      <div style="position:absolute;left:26px;top:90px;font-size:14px;color:#637292;line-height:1.6;width:440px">
+        把外接屏实时画面抓回平板显示，外屏 App 原生运行不变
+      </div>
+      <div style="position:absolute;left:26px;top:128px">
+        <span style="display:inline-block;padding:4px 11px;border-radius:999px;background:rgba(43,107,255,.12);color:#1F56E0;font-size:12.5px;font-weight:700;margin-right:8px">Pull 拉帧回显 · ≤60fps</span>
+        <span style="display:inline-block;padding:4px 11px;border-radius:999px;background:rgba(13,148,136,.12);color:#0D9488;font-size:12.5px;font-weight:700">原生直出不受影响</span></div>
+
+      <div style="position:absolute;left:496px;top:26px;width:256px;height:120px;border-radius:20px;background:rgba(255,255,255,0.92);border:1.5px solid rgba(43,107,255,0.28);color:#17253F">
+        <div style="position:absolute;left:20px;top:24px"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="6" height="5" rx="1" fill="#2B6BFF" stroke="none"/></svg></div>
+        <div style="position:absolute;left:58px;top:26px;font-size:20px;font-weight:700">小窗预览</div>
+        <div style="position:absolute;left:20px;top:70px;font-size:13.5px;color:#637292">首页悬浮边看边用</div>
+      </div>
+      <div style="position:absolute;left:768px;top:26px;width:248px;height:120px;border-radius:20px;background:#2B6BFF;color:#FFFFFF;box-shadow:0 0 0 4px #F8FBFF,0 0 0 7.5px #2B6BFF,0 14px 30px rgba(43,107,255,.35)">
+        <div style="position:absolute;left:20px;top:24px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg></div>
+        <div style="position:absolute;left:54px;top:26px;font-size:20px;font-weight:700">全屏预览</div>
+        <div style="position:absolute;left:20px;top:70px;font-size:13.5px;color:rgba(255,255,255,0.86)">全屏回显 · 触屏直控</div>
+      </div>
+    </div>
+    <div style="position:absolute;left:40px;top:304px;font-size:16px;font-weight:700;color:#637292">输出模式</div>
+    
+        <div style="position:absolute;left:40.0px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(255,255,255,0.72);border:2px solid rgba(43,107,255,0.13);">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#17253F">0 日用模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">普通手持平板桌面</div>
+          
+        </div>
+        <div style="position:absolute;left:393.3px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(255,255,255,0.72);border:2px solid rgba(43,107,255,0.13);">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#17253F">1 镜像模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">1:1 复刻平板画面到大屏</div>
+          
+        </div>
+        <div style="position:absolute;left:746.7px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(43,107,255,0.12);border:2px solid #2B6BFF;">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#1F56E0">2 扩展模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">外屏显示我们的桌面</div>
+          <div style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:13.5px;font-weight:700;color:#1F56E0">✓ 当前</div>
+        </div>
+    <div style="position:absolute;left:40px;top:472px;font-size:16px;font-weight:700;color:#637292">有线投屏直控</div>
+    <div style="position:absolute;left:40.0px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">声音：显示器</div><div style="position:absolute;left:393.3px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">方位：位置 0</div><div style="position:absolute;left:746.7px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">分辨率 / 帧率 ›</div>
+    <div style="position:absolute;left:40px;top:582px;font-size:13.5px;color:#94A2BF">回显只读取外屏画面，不会关闭或打断外屏正在播放的应用；拔线自动停止抓帧并退出全屏</div>
+    <div style="position:absolute;left:40.0px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">默认桌面：已是 Y700 Desk</div><div style="position:absolute;left:393.3px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">更多设置</div><div style="position:absolute;left:746.7px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">关闭</div>
+    
+    </div></div></div></div>
+          <div class="m-cap">右上角 <b>外接显示器</b> 卡片点击仍打开原弹窗（<code>pop = POP_MODE</code>，类名不变、改动最小），顶部新增一整块高亮入口区 <b>「外屏画面回显（平板监视器）」</b>，提供 <b>小窗预览</b> 与 <b>全屏预览</b> 两个按钮；下方原有的日用/镜像/扩展三态、声音/方位/分辨率、恢复入口全部保留。弹窗高度由 670 调整为 <b>716</b>（设计画布 1520×952 下上下各留 118px，不压底栏）。外屏未连接时顶部两个按钮与镜像/扩展卡同步置灰。</div>
+        </section>
+        <section class="m-sec" id="sec2">
+          <div class="m-sec-head"><h2><span class="num">2</span>小窗预览：悬浮在平板首页上，边用边看</h2><span class="tag">白蓝浅色 · 手指触屏态（按硬规范隐藏焦点框与键帽提示条）</span></div>
+          <div class="m-shot"><div class="m-shot-in"><div class="screen light" style="width:1520px;height:952px"><div class="wallpaper"></div><svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
+      <path d="M-40 730 C300 610 560 840 960 710 C1240 618 1410 690 1560 630 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.55)"/>
+      <path d="M-40 790 C340 710 700 880 1080 770 C1310 700 1460 750 1560 720 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.32)"/>
+    </svg>
+    <div style="position:absolute;left:40px;right:40px;top:0;height:57px;display:flex;align-items:center;justify-content:space-between;z-index:5">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span style="font-size:17px;font-weight:700;color:#17253F">Y700 Desk</span>
+        <span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:rgba(43,107,255,0.12);color:#2B6BFF;display:inline-flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#2B6BFF"></span>扩展模式</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;color:#637292;font-size:15px;font-weight:600">
+        <span style="display:inline-flex;color:#2B6BFF"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="3"/><circle cx="12" cy="7.5" r="1.6"/><path d="M10 13h4M10 16.5h4"/></svg></span>
+        <span style="display:inline-flex;color:#637292"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#637292" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.8 16a6 6 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1.2" fill="#637292" stroke="none"/></svg></span>
+        <span style="display:inline-flex;align-items:center;gap:5px;color:#17253F"><span style="font-size:14px">82%</span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17253F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5" y="9.5" width="11" height="5" rx="1" fill="#17253F" stroke="none"/></svg></span>
+        <span style="color:#17253F">16:48</span>
+      </div>
+    </div><div style="position:absolute;left:48px;top:96px;color:#17253F;font-size:82px;font-weight:300;letter-spacing:-2px;line-height:1.05">16:48</div><div style="position:absolute;left:48px;top:190px;color:#637292;font-size:20px">12月25日  星期五</div>
+    <div style="position:absolute;left:1128px;top:104px;width:344px;height:132px;border-radius:26px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);">
+      <div style="position:absolute;left:22px;top:36px;width:60px;height:60px;border-radius:16px;background:rgba(43,107,255,0.12);display:flex;align-items:center;justify-content:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+      <div style="position:absolute;left:100px;top:30px;font-size:20px;font-weight:700;color:#17253F">外接显示器</div>
+      <div style="position:absolute;left:100px;top:62px;font-size:14px;color:#0D9488;font-weight:600;white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10B981;margin-right:6px;vertical-align:middle"></span>小窗预览中 · 点击管理</div>
+      <div style="position:absolute;right:22px;top:16px;font-size:22px;color:#94A2BF">›</div>
+    </div><div style="position:absolute;left:48px;top:318px;font-size:21px;font-weight:700;color:#17253F">常用应用</div><div style="position:absolute;left:160px;top:322px;font-size:14px;color:#94A2BF">左右滑动翻页 · 长按拖到 Dock</div><div style="position:absolute;left:139.4px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">哔哩哔哩</div><div style="position:absolute;left:139.4px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">Via</div><div style="position:absolute;left:428.2px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#2dd4bf,#0d9488)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M20 15l18 11-18 11z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">视界 MPV</div><div style="position:absolute;left:428.2px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">图库</div><div style="position:absolute;left:717.0px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">超级文件</div><div style="position:absolute;left:717.0px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">微信</div><div style="position:absolute;left:1005.8px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">音乐</div><div style="position:absolute;left:1005.8px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#38bdf8,#0284c7)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="15" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M11 26h30M26 11c6 5 6 25 0 30M26 11c-6 5-6 25 0 30" fill="none" stroke="#fff" stroke-width="2"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">浏览器</div><div style="position:absolute;left:1294.6px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#818cf8,#4f46e5)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M16 34a7 7 0 0 1-1-13.8A9 9 0 0 1 32 18a7 7 0 0 1 4 13.2z" fill="#fff" transform="translate(-2,-1) scale(0.95)"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">网盘</div><div style="position:absolute;left:1294.6px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fbbf24,#f59e0b)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M15 13h18a3 3 0 0 1 3 3v21H18a3 3 0 0 1-3-3z" fill="#fff"/><path d="M19 20h12M19 25h12" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">阅读</div>
+    <div style="position:absolute;left:50%;transform:translateX(-50%);top:806px;height:120px;border-radius:34px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);box-shadow:0 14px 40px rgba(25,60,140,0.13);display:flex;align-items:center;padding:0 22px;gap:10px">
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">Via</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">图库</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">超级文件</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">哔哩哔哩</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">微信</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">音乐</span></div>
+      <div style="width:1.5px;height:54px;background:rgba(43,107,255,0.13);margin:0 8px"></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><g fill="#2b6bff"><rect x="12" y="12" width="11" height="11" rx="3"/><rect x="29" y="12" width="11" height="11" rx="3"/><rect x="12" y="29" width="11" height="11" rx="3"/><rect x="29" y="29" width="11" height="11" rx="3"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">全部应用</span></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="9" fill="none" stroke="#2b6bff" stroke-width="3.5"/><g stroke="#2b6bff" stroke-width="3.5" stroke-linecap="round"><path d="M26 11v4M26 37v4M11 26h4M37 26h4M15.4 15.4l2.8 2.8M31.8 31.8l2.8 2.8M36.6 15.4l-2.8 2.8M20.2 31.8l-2.8 2.8"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">桌面设置</span></div>
+    </div>
+    <div style="position:absolute;left:916px;top:238px;width:556px;border-radius:24px;background:rgba(255,255,255,0.96);border:1.5px solid rgba(43,107,255,0.30);box-shadow:0 26px 64px rgba(20,45,105,0.26);z-index:15;overflow:hidden">
+      <div style="height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:rgba(247,250,255,0.96)">
+        <div style="display:flex;align-items:center;gap:9px;color:#17253F">
+          <span style="color:#94A2BF;display:inline-flex"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A2BF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="6" r="1.2" fill="#94A2BF" stroke="none"/><circle cx="12" cy="6" r="1.2" fill="#94A2BF" stroke="none"/><circle cx="16" cy="6" r="1.2" fill="#94A2BF" stroke="none"/><circle cx="8" cy="12" r="1.2" fill="#94A2BF" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="#94A2BF" stroke="none"/><circle cx="16" cy="12" r="1.2" fill="#94A2BF" stroke="none"/></svg></span>
+          <span style="width:8px;height:8px;border-radius:50%;background:#10B981;box-shadow:0 0 0 4px rgba(16,185,129,.15)"></span>
+          <span style="font-size:16px;font-weight:700">外接屏 · 实时预览</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span style="font-size:12px;color:#637292;font-weight:600;margin-right:4px">59.8 fps</span>
+          <div style="height:32px;padding:0 13px;border-radius:999px;background:#2B6BFF;color:#fff;font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>全屏</div>
+          <div style="width:32px;height:32px;border-radius:10px;background:rgba(43,107,255,0.08);display:flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="4" height="14" rx="1" fill="#2B6BFF" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="#2B6BFF" stroke="none"/></svg></div>
+          <div style="width:32px;height:32px;border-radius:10px;background:rgba(43,107,255,0.08);display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#637292" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></div>
+        </div>
+      </div>
+      <div style="position:relative;margin:0 8px;border-radius:12px;overflow:hidden">
+        
+    <div style="position:relative;width:540px;height:304px;overflow:hidden;background:#1b2a4a">
+      <svg width="540" height="304" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="skysw" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1d2b53"/><stop offset="38%" stop-color="#6c5b8e"/>
+            <stop offset="66%" stop-color="#f28167"/><stop offset="100%" stop-color="#ffd08a"/>
+          </linearGradient>
+          <linearGradient id="lakesw" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e89272"/><stop offset="32%" stop-color="#6b587e"/>
+            <stop offset="100%" stop-color="#16233f"/>
+          </linearGradient>
+          <radialGradient id="sunsw" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff3c4" stop-opacity=".95"/><stop offset="45%" stop-color="#ffd27d" stop-opacity=".45"/>
+            <stop offset="100%" stop-color="#ff9d68" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1600" height="520" fill="url(#skysw)"/>
+        <circle cx="1030" cy="430" r="300" fill="url(#sunsw)"/>
+        <circle cx="1030" cy="432" r="64" fill="#fff4d2" opacity=".95"/>
+        <ellipse cx="380" cy="250" rx="220" ry="18" fill="#ffffff" opacity=".12"/>
+        <ellipse cx="1240" cy="200" rx="260" ry="16" fill="#ffffff" opacity=".1"/>
+        <path d="M0 520 L170 360 L320 430 L510 280 L690 430 L850 345 L1030 470 L1210 330 L1390 415 L1530 340 L1600 390 L1600 540 L0 540Z" fill="#3b315c" opacity=".88"/>
+        <path d="M0 520 L120 445 L300 490 L460 400 L660 495 L820 445 L980 515 L1160 430 L1350 490 L1500 450 L1600 485 L1600 540 L0 540Z" fill="#262748"/>
+        <rect y="515" width="1600" height="385" fill="url(#lakesw)"/>
+        <path d="M950 530 L1110 530 L1190 900 L860 900Z" fill="#ffd28a" opacity=".16"/>
+        <g stroke="#ffe6b8" stroke-opacity=".28" stroke-width="3">
+          <line x1="930" y1="560" x2="1120" y2="560"/><line x1="900" y1="610" x2="1160" y2="610"/>
+          <line x1="950" y1="670" x2="1100" y2="670"/><line x1="880" y1="740" x2="1170" y2="740"/>
+        </g>
+        <path d="M0 900 L0 640 Q180 610 360 700 T760 840 L900 900Z" fill="#101a30"/>
+        <path d="M1600 900 L1600 600 Q1410 620 1280 730 T1040 880 L1000 900Z" fill="#0d1629"/>
+        <g fill="#0f1930">
+          <path d="M120 680 l-22 60 h44z M155 670 l-26 70 h52z M195 695 l-20 52 h40z"/>
+          <path d="M1450 660 l-24 64 h48z M1490 640 l-30 80 h60z M1530 680 l-20 54 h40z"/>
+        </g>
+        <g stroke="#2b1f3d" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".7">
+          <path d="M620 210 q10 -9 20 0 q10 -9 20 0"/><path d="M680 190 q8 -7 16 0 q8 -7 16 0"/>
+        </g>
+      </svg>
+      <div style="position:absolute;left:16.0px;top:12.0px;display:flex;align-items:center;gap:10px;color:#fff;font-size:12.0px;font-weight:600;text-shadow:0 2px 10px rgba(0,0,0,.5)">
+              <span style="font-size:18.0px;line-height:1">‹</span>
+              <span>4K 自然风光 · 航拍中国</span>
+              <span style="font-size:10.0px;font-weight:600;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.28)">外屏画面</span>
+            </div>
+        <div style="position:absolute;left:16.0px;right:16.0px;bottom:12.0px;color:#fff">
+          <div style="height:3.0px;border-radius:99px;background:rgba(255,255,255,.28);position:relative;margin-bottom:8.0px">
+            <div style="width:38%;height:100%;border-radius:99px;background:#2b6bff"></div>
+            <div style="position:absolute;left:38%;top:50%;width:11px;height:11px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 8px rgba(0,0,0,.5)"></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:500;text-shadow:0 1px 6px rgba(0,0,0,.6)">
+            <div style="display:flex;align-items:center;gap:12.0px">
+              <span style="font-size:14.5px">▶</span><span>12:48 / 45:20</span><span style="opacity:.75">倍速 1.0x</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:12.0px">
+              <span style="padding:2px 7px;border:1px solid rgba(255,255,255,.55);border-radius:5px;font-size:9.5px">4K HDR</span>
+              <span>字幕</span><span>⛶</span>
+            </div>
+          </div>
+        </div>
+      
+    </div>
+      </div>
+      <div style="height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;color:#637292;font-size:12.5px">
+        <div style="display:flex;align-items:center;gap:6px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.3"/></svg>
+          <span>小窗仅预览 · <b style="color:#1F56E0">双击画面</b>或点「全屏」进入触屏操控</span>
+        </div>
+        <span style="font-size:11.5px;font-weight:600;color:#7B8AA6">1280×720</span>
+      </div>
+    </div></div></div></div>
+          <div class="m-cap">小窗默认悬浮在首页右侧（图中右缘对齐卡片右缘 <code>x=1472</code>，尺寸约 <code>556×390</code>），<b>不压暗桌面</b>，常用应用和 Dock 照常点按启动平板 App。头部左侧可<b>按住拖动换位置</b>（记忆位置），右侧依次是 <b>全屏</b>、<b>暂停画面</b>（外屏照常播放，仅暂停平板抓帧）、<b>关闭小窗</b>（彻底停止抓帧）。<b>小窗内只做回显不注入触摸</b>，避免小画面误触；双击画面或点「全屏」进入全屏触屏模式。右上角「外接显示器」卡片同步显示绿色状态点「小窗预览中」。</div>
+        </section>
+        <section class="m-sec" id="sec3">
+          <div class="m-sec-head"><h2><span class="num">3</span>全屏预览：手指触屏直接操控外接屏</h2><span class="tag">全屏监视器统一黑底沉浸 · 触屏直控态</span></div>
+          <div class="m-shot"><div class="m-shot-in">
+    <div class="screen dark" style="width:1520px;height:952px;background:#02060E">
+      <div style="position:absolute;left:0;top:48px;width:1520px;height:855px">
+    <div style="position:relative;width:1520px;height:855px;overflow:hidden;background:#1b2a4a">
+      <svg width="1520" height="855" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="skyft" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1d2b53"/><stop offset="38%" stop-color="#6c5b8e"/>
+            <stop offset="66%" stop-color="#f28167"/><stop offset="100%" stop-color="#ffd08a"/>
+          </linearGradient>
+          <linearGradient id="lakeft" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e89272"/><stop offset="32%" stop-color="#6b587e"/>
+            <stop offset="100%" stop-color="#16233f"/>
+          </linearGradient>
+          <radialGradient id="sunft" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff3c4" stop-opacity=".95"/><stop offset="45%" stop-color="#ffd27d" stop-opacity=".45"/>
+            <stop offset="100%" stop-color="#ff9d68" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1600" height="520" fill="url(#skyft)"/>
+        <circle cx="1030" cy="430" r="300" fill="url(#sunft)"/>
+        <circle cx="1030" cy="432" r="64" fill="#fff4d2" opacity=".95"/>
+        <ellipse cx="380" cy="250" rx="220" ry="18" fill="#ffffff" opacity=".12"/>
+        <ellipse cx="1240" cy="200" rx="260" ry="16" fill="#ffffff" opacity=".1"/>
+        <path d="M0 520 L170 360 L320 430 L510 280 L690 430 L850 345 L1030 470 L1210 330 L1390 415 L1530 340 L1600 390 L1600 540 L0 540Z" fill="#3b315c" opacity=".88"/>
+        <path d="M0 520 L120 445 L300 490 L460 400 L660 495 L820 445 L980 515 L1160 430 L1350 490 L1500 450 L1600 485 L1600 540 L0 540Z" fill="#262748"/>
+        <rect y="515" width="1600" height="385" fill="url(#lakeft)"/>
+        <path d="M950 530 L1110 530 L1190 900 L860 900Z" fill="#ffd28a" opacity=".16"/>
+        <g stroke="#ffe6b8" stroke-opacity=".28" stroke-width="3">
+          <line x1="930" y1="560" x2="1120" y2="560"/><line x1="900" y1="610" x2="1160" y2="610"/>
+          <line x1="950" y1="670" x2="1100" y2="670"/><line x1="880" y1="740" x2="1170" y2="740"/>
+        </g>
+        <path d="M0 900 L0 640 Q180 610 360 700 T760 840 L900 900Z" fill="#101a30"/>
+        <path d="M1600 900 L1600 600 Q1410 620 1280 730 T1040 880 L1000 900Z" fill="#0d1629"/>
+        <g fill="#0f1930">
+          <path d="M120 680 l-22 60 h44z M155 670 l-26 70 h52z M195 695 l-20 52 h40z"/>
+          <path d="M1450 660 l-24 64 h48z M1490 640 l-30 80 h60z M1530 680 l-20 54 h40z"/>
+        </g>
+        <g stroke="#2b1f3d" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".7">
+          <path d="M620 210 q10 -9 20 0 q10 -9 20 0"/><path d="M680 190 q8 -7 16 0 q8 -7 16 0"/>
+        </g>
+      </svg>
+      
+        <div style="position:absolute;left:30.4px;right:30.4px;bottom:17.1px;color:#fff">
+          <div style="height:3.8px;border-radius:99px;background:rgba(255,255,255,.28);position:relative;margin-bottom:11.4px">
+            <div style="width:38%;height:100%;border-radius:99px;background:#2b6bff"></div>
+            <div style="position:absolute;left:38%;top:50%;width:11px;height:11px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 8px rgba(0,0,0,.5)"></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:15.0px;font-weight:500;text-shadow:0 1px 6px rgba(0,0,0,.6)">
+            <div style="display:flex;align-items:center;gap:17.1px">
+              <span style="font-size:18.0px">▶</span><span>12:48 / 45:20</span><span style="opacity:.75">倍速 1.0x</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:19.0px">
+              <span style="padding:2px 7px;border:1px solid rgba(255,255,255,.55);border-radius:5px;font-size:12.0px">4K HDR</span>
+              <span>字幕</span><span>⛶</span>
+            </div>
+          </div>
+        </div>
+      
+        <div style="position:absolute;left:1014px;top:374px;width:92px;height:92px;border-radius:50%;border:2.5px solid rgba(96,165,250,.85);background:rgba(43,107,255,.14);box-shadow:0 0 0 16px rgba(96,165,250,.16)"></div>
+        <div style="position:absolute;left:1051px;top:411px;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.95);box-shadow:0 0 12px rgba(43,107,255,.9)"></div>
+    </div></div>
+      <div style="position:absolute;left:24px;top:64px;z-index:12;display:flex;align-items:center;gap:9px;background:rgba(12,24,46,0.62);border:1px solid rgba(255,255,255,0.14);border-radius:999px;padding:9px 18px;color:#EDF4FF;font-size:14px;font-weight:600">
+        <span style="width:8px;height:8px;border-radius:50%;background:#10B981"></span>外屏实时画面
+        <span style="color:#9BB2D6;font-weight:400">2560×1440 · 59.8 fps</span>
+      </div>
+      
+        <div style="position:absolute;right:24px;top:64px;z-index:12;display:flex;align-items:center;background:rgba(12,24,46,0.78);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:6px 8px 6px 16px;box-shadow:0 10px 28px rgba(0,0,0,.35)">
+          <span style="font-size:12px;color:#9BB2D6;margin-right:12px">本机按钮</span>
+          <div style="height:24px;width:1px;background:rgba(255,255,255,0.15);margin-right:10px"></div>
+          <div style="height:38px;padding:0 15px;border-radius:12px;color:#EDF4FF;font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:7px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9CCAFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>缩为小窗</div>
+          <div style="height:38px;padding:0 16px;border-radius:12px;background:#2B6BFF;color:#fff;font-size:14.5px;font-weight:700;display:flex;align-items:center;gap:7px;margin-left:4px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>退出全屏</div>
+        </div>
+      <div style="position:absolute;left:0;right:0;top:903px;height:49px;display:flex;align-items:center;justify-content:center;z-index:11">
+        <div style="display:inline-flex;align-items:center;gap:10px;color:#B8C7E6;font-size:14px">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#5EA2FF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.8 1.8 0 0 1 3.6 0V11m0-1.5a1.8 1.8 0 0 1 3.6 0V12m0-.5a1.8 1.8 0 0 1 3.6 0v4.2c0 3-2.3 5.3-5.5 5.3h-1.4c-1.8 0-3.1-.7-4.2-2.2L5 16.2c-.8-1.1.6-2.5 1.8-1.8L9 15.5"/></svg>
+          <span style="color:#EDF4FF;font-weight:600">手指点按 / 滑动直接操控外屏</span>
+          <span style="color:#475877;margin:0 4px">|</span><span>上下黑边与右上角本机按钮不传给外屏</span>
+          <span style="color:#475877;margin:0 4px">|</span><span>短按房子键回平板桌面</span>
+        </div>
+      </div>
+    </div></div></div>
+          <div class="m-cap">外屏 16:9 画面在平板 16:10（1520×952）屏幕上按宽撑满为 <code>1520×855</code>、垂直居中（<code>top≈48</code>），<b>上下天然各留约 48px 黑边</b>：顶部/右上角悬浮本机状态胶囊与「<b>本机按钮：缩为小窗 / 退出全屏</b>」胶囊，底部黑边放触控说明。<b>触屏态严格隐藏遥控器/手柄键帽与焦点框</b>。手指点在画面内：坐标经 <code>mapToExt</code> 去黑边换算后注入外屏（图中蓝色波纹为触点反馈示意）；<b>点在上下黑边和右上角本机按钮上不会传给外屏</b>，确保不看键盘也能随时退出。</div>
+        </section>
+        <section class="m-sec" id="sec4">
+          <div class="m-sec-head"><h2><span class="num">4</span>全屏预览：遥控器 / 手柄呼出本机工具栏态</h2><span class="tag">午夜海军蓝深色主题（#5EA2FF） · 非 touchMode（有键帽与焦点框）</span></div>
+          <div class="m-shot"><div class="m-shot-in">
+    <div class="screen dark" style="width:1520px;height:952px;background:#02060E">
+      <div style="position:absolute;left:0;top:48px;width:1520px;height:855px">
+    <div style="position:relative;width:1520px;height:855px;overflow:hidden;background:#1b2a4a">
+      <svg width="1520" height="855" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="skyfr" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1d2b53"/><stop offset="38%" stop-color="#6c5b8e"/>
+            <stop offset="66%" stop-color="#f28167"/><stop offset="100%" stop-color="#ffd08a"/>
+          </linearGradient>
+          <linearGradient id="lakefr" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e89272"/><stop offset="32%" stop-color="#6b587e"/>
+            <stop offset="100%" stop-color="#16233f"/>
+          </linearGradient>
+          <radialGradient id="sunfr" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff3c4" stop-opacity=".95"/><stop offset="45%" stop-color="#ffd27d" stop-opacity=".45"/>
+            <stop offset="100%" stop-color="#ff9d68" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="1600" height="520" fill="url(#skyfr)"/>
+        <circle cx="1030" cy="430" r="300" fill="url(#sunfr)"/>
+        <circle cx="1030" cy="432" r="64" fill="#fff4d2" opacity=".95"/>
+        <ellipse cx="380" cy="250" rx="220" ry="18" fill="#ffffff" opacity=".12"/>
+        <ellipse cx="1240" cy="200" rx="260" ry="16" fill="#ffffff" opacity=".1"/>
+        <path d="M0 520 L170 360 L320 430 L510 280 L690 430 L850 345 L1030 470 L1210 330 L1390 415 L1530 340 L1600 390 L1600 540 L0 540Z" fill="#3b315c" opacity=".88"/>
+        <path d="M0 520 L120 445 L300 490 L460 400 L660 495 L820 445 L980 515 L1160 430 L1350 490 L1500 450 L1600 485 L1600 540 L0 540Z" fill="#262748"/>
+        <rect y="515" width="1600" height="385" fill="url(#lakefr)"/>
+        <path d="M950 530 L1110 530 L1190 900 L860 900Z" fill="#ffd28a" opacity=".16"/>
+        <g stroke="#ffe6b8" stroke-opacity=".28" stroke-width="3">
+          <line x1="930" y1="560" x2="1120" y2="560"/><line x1="900" y1="610" x2="1160" y2="610"/>
+          <line x1="950" y1="670" x2="1100" y2="670"/><line x1="880" y1="740" x2="1170" y2="740"/>
+        </g>
+        <path d="M0 900 L0 640 Q180 610 360 700 T760 840 L900 900Z" fill="#101a30"/>
+        <path d="M1600 900 L1600 600 Q1410 620 1280 730 T1040 880 L1000 900Z" fill="#0d1629"/>
+        <g fill="#0f1930">
+          <path d="M120 680 l-22 60 h44z M155 670 l-26 70 h52z M195 695 l-20 52 h40z"/>
+          <path d="M1450 660 l-24 64 h48z M1490 640 l-30 80 h60z M1530 680 l-20 54 h40z"/>
+        </g>
+        <g stroke="#2b1f3d" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".7">
+          <path d="M620 210 q10 -9 20 0 q10 -9 20 0"/><path d="M680 190 q8 -7 16 0 q8 -7 16 0"/>
+        </g>
+      </svg>
+      
+        <div style="position:absolute;left:30.4px;right:30.4px;bottom:17.1px;color:#fff">
+          <div style="height:3.8px;border-radius:99px;background:rgba(255,255,255,.28);position:relative;margin-bottom:11.4px">
+            <div style="width:38%;height:100%;border-radius:99px;background:#2b6bff"></div>
+            <div style="position:absolute;left:38%;top:50%;width:11px;height:11px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 8px rgba(0,0,0,.5)"></div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:15.0px;font-weight:500;text-shadow:0 1px 6px rgba(0,0,0,.6)">
+            <div style="display:flex;align-items:center;gap:17.1px">
+              <span style="font-size:18.0px">▶</span><span>12:48 / 45:20</span><span style="opacity:.75">倍速 1.0x</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:19.0px">
+              <span style="padding:2px 7px;border:1px solid rgba(255,255,255,.55);border-radius:5px;font-size:12.0px">4K HDR</span>
+              <span>字幕</span><span>⛶</span>
+            </div>
+          </div>
+        </div>
+      
+    </div></div>
+      <div style="position:absolute;left:24px;top:64px;z-index:12;display:flex;align-items:center;gap:12px">
+        <div style="display:flex;align-items:center;gap:8px;background:rgba(12,24,46,0.68);border:1px solid rgba(255,255,255,0.14);border-radius:999px;padding:9px 18px;color:#EDF4FF;font-size:14px;font-weight:600">
+          <span style="width:8px;height:8px;border-radius:50%;background:#10B981"></span>59.8 fps
+        </div>
+        <div style="background:rgba(12,24,46,0.68);border:1px solid rgba(94,162,255,0.28);border-radius:999px;padding:9px 18px;color:#9CCAFF;font-size:13.5px;font-weight:600">
+          工具栏收起时：方向键 / OK 直接发给外屏 App
+        </div>
+      </div>
+      <div style="position:absolute;left:0;right:0;bottom:120px;display:flex;justify-content:center;z-index:14">
+        <div style="background:rgba(17,31,57,0.94);backdrop-filter:blur(20px);border:1.5px solid rgba(94,162,255,0.28);border-radius:26px;padding:14px 18px;display:flex;gap:14px;box-shadow:0 24px 64px rgba(0,0,0,.5)">
+          
+        <div style="position:relative;width:210px;height:68px;border-radius:16px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;gap:10px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+          <div>
+            <div style="font-size:17px;font-weight:700;color:#FFFFFF">缩为小窗</div>
+            <div style="font-size:11.5px;color:#9BB2D6;margin-top:2px">保留画面继续看</div>
+          </div>
+        </div>
+        <div style="position:relative;width:210px;height:68px;border-radius:16px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;gap:10px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6"/><path d="M3 12h11a6 6 0 0 1 0 12h-2" transform="translate(0,-3)"/></svg>
+          <div>
+            <div style="font-size:17px;font-weight:700;color:#FFFFFF">外屏返回</div>
+            <div style="font-size:11.5px;color:#9BB2D6;margin-top:2px">Back 键发给外屏</div>
+          </div>
+        </div>
+        <div style="position:relative;width:210px;height:68px;border-radius:16px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;gap:10px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="4" height="14" rx="1" fill="#FFFFFF" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="#FFFFFF" stroke="none"/></svg>
+          <div>
+            <div style="font-size:17px;font-weight:700;color:#FFFFFF">暂停画面</div>
+            <div style="font-size:11.5px;color:#9BB2D6;margin-top:2px">外屏继续正常播放</div>
+          </div>
+        </div>
+        <div style="position:relative;width:210px;height:68px;border-radius:16px;background:#2B6BFF;box-shadow:0 0 0 3px rgba(16,24,48,.95),0 0 0 6.5px #5EA2FF,0 10px 26px rgba(43,107,255,.45);display:flex;align-items:center;justify-content:center;gap:10px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          <div>
+            <div style="font-size:17px;font-weight:700;color:#FFFFFF">退出全屏</div>
+            <div style="font-size:11.5px;color:rgba(255,255,255,0.85);margin-top:2px">停止抓帧回桌面</div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <div style="position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;z-index:15">
+        <div style="display:inline-flex;align-items:center;gap:22px;background:rgba(17,31,57,0.92);border:1px solid rgba(130,180,255,0.18);border-radius:999px;padding:4px 20px;color:#9BB2D6;font-size:13px;font-weight:500">
+          <span style="background:#5EA2FF;color:#0B1730;font-size:12px;font-weight:800;padding:3px 11px;border-radius:999px">本机工具栏</span>
+          <span style="display:inline-flex;align-items:center;gap:7px"><span style="background:#5EA2FF;color:#0B1730;font-size:11px;font-weight:700;padding:4px 8px;border-radius:7px">方向键</span>选择</span>
+          <span style="display:inline-flex;align-items:center;gap:7px"><span style="background:#5EA2FF;color:#0B1730;font-size:12px;font-weight:800;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center">OK</span>执行</span>
+          <span style="display:inline-flex;align-items:center;gap:7px"><span style="background:#5EA2FF;color:#0B1730;font-size:13px;font-weight:800;padding:3px 8px;border-radius:7px">≡</span>收起工具栏</span>
+          <span style="display:inline-flex;align-items:center;gap:7px"><span style="background:#5EA2FF;color:#0B1730;font-size:13px;font-weight:800;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center">↩</span>退出全屏</span>
+        </div>
+      </div>
+    </div></div></div>
+          <div class="m-cap">非触屏态（手柄/遥控按键触发 <code>touchMode=false</code>）显示蓝色焦点框与遥控器样式提示条（<b>只出现 OK / ≡ / 方向 / 弯箭头图标，绝不显示 ABXY 字母</b>；手柄接入且最近按手柄则换手柄徽章）。设计为：<b>工具栏收起时</b>方向键 / OK 默认直接发给外屏 App（沿用现有定向注入），短按 <code>≡</code> 呼出这条<b>本机工具栏</b>（缩为小窗 / 外屏返回 / 暂停画面 / 退出全屏），工具栏展开时方向键在本机按钮间移动焦点。</div>
+        </section>
+        <section class="m-sec" id="sec5">
+          <div class="m-sec-head"><h2><span class="num">5</span>边界状态 A：FLAG_SECURE 受保护画面占位</h2><span class="tag">全屏监视器 · 遇到 DRM 视频 / 密码页等安全画面时</span></div>
+          <div class="m-shot"><div class="m-shot-in">
+    <div class="screen dark" style="width:1520px;height:952px;background:#02060E">
+      <div style="position:absolute;left:0;top:48px;width:1520px;height:855px;background:radial-gradient(ellipse 50% 55% at 50% 45%,#162C56 0%,#0B172E 65%,#070F20 100%);display:flex;flex-direction:column;align-items:center;justify-content:center">
+        <div style="width:104px;height:104px;border-radius:32px;background:rgba(94,162,255,0.14);border:1.5px solid rgba(94,162,255,0.28);display:flex;align-items:center;justify-content:center;margin-bottom:28px"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#5EA2FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.2" fill="#5EA2FF" stroke="none"/></svg></div>
+        <div style="font-size:32px;font-weight:700;color:#EDF4FF;letter-spacing:.5px">外屏正在显示受保护内容</div>
+        <div style="margin-top:14px;font-size:18px;color:#9BB2D6">系统返回 FLAG_SECURE 安全画面（如部分 DRM 视频、密码页），不支持抓帧预览</div>
+        <div style="margin-top:28px;display:inline-flex;align-items:center;gap:10px;padding:10px 22px;border-radius:999px;background:rgba(94,162,255,0.12);color:#9CCAFF;font-size:15px;font-weight:600">
+          不破解系统安全限制 · 切回普通画面后自动恢复回显 · 外屏声音与播放不受影响
+        </div>
+      </div>
+      <div style="position:absolute;left:24px;top:64px;z-index:12;display:flex;align-items:center;gap:9px;background:rgba(12,24,46,0.68);border:1px solid rgba(255,255,255,0.14);border-radius:999px;padding:9px 18px;color:#EDF4FF;font-size:14px;font-weight:600">
+        <span style="width:8px;height:8px;border-radius:50%;background:#F59E0B"></span>安全内容保护中
+      </div>
+      
+        <div style="position:absolute;right:24px;top:64px;z-index:12;display:flex;align-items:center;background:rgba(12,24,46,0.78);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:6px 8px 6px 16px;box-shadow:0 10px 28px rgba(0,0,0,.35)">
+          <span style="font-size:12px;color:#9BB2D6;margin-right:12px">本机按钮</span>
+          <div style="height:24px;width:1px;background:rgba(255,255,255,0.15);margin-right:10px"></div>
+          <div style="height:38px;padding:0 15px;border-radius:12px;color:#EDF4FF;font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:7px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9CCAFF" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>缩为小窗</div>
+          <div style="height:38px;padding:0 16px;border-radius:12px;background:#2B6BFF;color:#fff;font-size:14.5px;font-weight:700;display:flex;align-items:center;gap:7px;margin-left:4px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>退出全屏</div>
+        </div>
+      <div style="position:absolute;left:0;right:0;top:903px;height:49px;display:flex;align-items:center;justify-content:center;color:#8FA4C8;font-size:14px">
+        此占位为系统安全标志触发，并非卡死或断流 · 点右上角「退出全屏」或短按房子键退出
+      </div>
+    </div></div></div>
+          <div class="m-cap">抓帧模块自带 <code>secure</code> 标志。当 <code>session.secure == true</code> 时，盖一层不透明提示层，显示锁图标与原因说明，<b>不把黑屏误判为死机，也不强行绕过 FLAG_SECURE</b>；外屏声音/播放不受影响，切回普通画面后自动恢复回显。右上角本机退出按钮照常可用。</div>
+        </section>
+        <section class="m-sec" id="sec6">
+          <div class="m-sec-head"><h2><span class="num">6</span>边界状态 B：未连接外屏 / 预览中途拔线兜底</h2><span class="tag">浅色系 · 入口置灰 + 自动停止抓帧 + Toast 告知</span></div>
+          <div class="m-shot"><div class="m-shot-in"><div class="screen light" style="width:1520px;height:952px"><div class="wallpaper"></div><svg class="wave-svg" viewBox="0 0 1520 952" preserveAspectRatio="none">
+      <path d="M-40 730 C300 610 560 840 960 710 C1240 618 1410 690 1560 630 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.55)"/>
+      <path d="M-40 790 C340 710 700 880 1080 770 C1310 700 1460 750 1560 720 L1560 952 L-40 952Z" fill="rgba(255,255,255,0.32)"/>
+    </svg>
+    <div style="position:absolute;left:40px;right:40px;top:0;height:57px;display:flex;align-items:center;justify-content:space-between;z-index:5">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span style="font-size:17px;font-weight:700;color:#17253F">Y700 Desk</span>
+        <span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:rgba(43,107,255,0.12);color:#2B6BFF;display:inline-flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#2B6BFF"></span>日用模式</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:16px;color:#637292;font-size:15px;font-weight:600">
+        
+        <span style="display:inline-flex;color:#637292"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#637292" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9a15 15 0 0 1 19 0M5.5 12.5a10.5 10.5 0 0 1 13 0M8.8 16a6 6 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r="1.2" fill="#637292" stroke="none"/></svg></span>
+        <span style="display:inline-flex;align-items:center;gap:5px;color:#17253F"><span style="font-size:14px">82%</span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#17253F" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="7" width="17" height="10" rx="2.5"/><path d="M21.5 10.5v3"/><rect x="5" y="9.5" width="11" height="5" rx="1" fill="#17253F" stroke="none"/></svg></span>
+        <span style="color:#17253F">16:48</span>
+      </div>
+    </div><div style="position:absolute;left:48px;top:96px;color:#17253F;font-size:82px;font-weight:300;letter-spacing:-2px;line-height:1.05">16:48</div><div style="position:absolute;left:48px;top:190px;color:#637292;font-size:20px">12月25日  星期五</div>
+    <div style="position:absolute;left:1128px;top:104px;width:344px;height:132px;border-radius:26px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);">
+      <div style="position:absolute;left:22px;top:36px;width:60px;height:60px;border-radius:16px;background:rgba(43,107,255,0.12);display:flex;align-items:center;justify-content:center"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#2B6BFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+      <div style="position:absolute;left:100px;top:30px;font-size:20px;font-weight:700;color:#17253F">外接显示器</div>
+      <div style="position:absolute;left:100px;top:62px;font-size:14px;color:#637292;font-weight:400;white-space:nowrap">未连接 · 点按设置有线投屏</div>
+      <div style="position:absolute;right:22px;top:16px;font-size:22px;color:#94A2BF">›</div>
+    </div><div style="position:absolute;left:48px;top:318px;font-size:21px;font-weight:700;color:#17253F">常用应用</div><div style="position:absolute;left:160px;top:322px;font-size:14px;color:#94A2BF">左右滑动翻页 · 长按拖到 Dock</div><div style="position:absolute;left:139.4px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">哔哩哔哩</div><div style="position:absolute;left:139.4px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div></div><div style="position:absolute;left:48.0px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">Via</div><div style="position:absolute;left:428.2px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#2dd4bf,#0d9488)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M20 15l18 11-18 11z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">视界 MPV</div><div style="position:absolute;left:428.2px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:336.8px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">图库</div><div style="position:absolute;left:717.0px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">超级文件</div><div style="position:absolute;left:717.0px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div></div><div style="position:absolute;left:625.6px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">微信</div><div style="position:absolute;left:1005.8px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">音乐</div><div style="position:absolute;left:1005.8px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#38bdf8,#0284c7)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><circle cx="26" cy="26" r="15" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M11 26h30M26 11c6 5 6 25 0 30M26 11c-6 5-6 25 0 30" fill="none" stroke="#fff" stroke-width="2"/></g></svg></div></div><div style="position:absolute;left:914.4px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">浏览器</div><div style="position:absolute;left:1294.6px;top:372px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#818cf8,#4f46e5)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M16 34a7 7 0 0 1-1-13.8A9 9 0 0 1 32 18a7 7 0 0 1 4 13.2z" fill="#fff" transform="translate(-2,-1) scale(0.95)"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:480px;width:268.8px;text-align:center;font-size:18px;color:#17253F">网盘</div><div style="position:absolute;left:1294.6px;top:554px"><div class="icon-squircle" style="width:86px;height:86px;border-radius:23px;background:linear-gradient(145deg,#fbbf24,#f59e0b)"><svg width="86" height="86" viewBox="0 0 52 52"><g transform="scale(1.6538)"><path d="M15 13h18a3 3 0 0 1 3 3v21H18a3 3 0 0 1-3-3z" fill="#fff"/><path d="M19 20h12M19 25h12" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/></g></svg></div></div><div style="position:absolute;left:1203.2px;top:662px;width:268.8px;text-align:center;font-size:18px;color:#17253F">阅读</div>
+    <div style="position:absolute;left:50%;transform:translateX(-50%);top:806px;height:120px;border-radius:34px;background:rgba(255,255,255,0.72);border:1.5px solid rgba(43,107,255,0.13);box-shadow:0 14px 40px rgba(25,60,140,0.13);display:flex;align-items:center;padding:0 22px;gap:10px">
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ffffff,#e9f1ff)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="16" fill="none" stroke="#2b6bff" stroke-width="3"/><path d="M33 19l-4 10-10 4 4-10z" fill="#ff6a3d"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">Via</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#fff7ed,#fde68a)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="22" r="7" fill="#f97316"/><circle cx="20" cy="30" r="7" fill="#fb7185"/><circle cx="32" cy="30" r="7" fill="#a855f7"/><circle cx="26" cy="26" r="4" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">图库</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#60a5fa,#2563eb)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M11 19a3 3 0 0 1 3-3h8l3 3h11a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3z" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">超级文件</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#ff8fc0,#fb5c9d)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><rect x="12" y="12" width="28" height="20" rx="6" fill="#fff"/><rect x="17" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><rect x="32" y="18" width="3" height="6" rx="1.5" fill="#fb5c9d"/><path d="M16 10l-3-4M36 10l3-4" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">哔哩哔哩</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#34d399,#10b981)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><ellipse cx="21" cy="22" rx="9" ry="7.5" fill="#fff"/><circle cx="17.5" cy="21" r="1.2" fill="#10b981"/><circle cx="24.5" cy="21" r="1.2" fill="#10b981"/><ellipse cx="30" cy="30" rx="7" ry="5.5" fill="#d1fae5" stroke="#10b981" stroke-width="1"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">微信</span></div><div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#c084fc,#9333ea)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><path d="M22 33V17l14-3v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="19" cy="33" r="4.5" fill="#fff"/><circle cx="33" cy="29" r="4.5" fill="#fff"/></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">音乐</span></div>
+      <div style="width:1.5px;height:54px;background:rgba(43,107,255,0.13);margin:0 8px"></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><g fill="#2b6bff"><rect x="12" y="12" width="11" height="11" rx="3"/><rect x="29" y="12" width="11" height="11" rx="3"/><rect x="12" y="29" width="11" height="11" rx="3"/><rect x="29" y="29" width="11" height="11" rx="3"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">全部应用</span></div>
+      <div style="width:100px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="icon-squircle" style="width:56px;height:56px;border-radius:16px;background:linear-gradient(145deg,#eff6ff,#dbeafe)"><svg width="56" height="56" viewBox="0 0 52 52"><g transform="scale(1.0769)"><circle cx="26" cy="26" r="9" fill="none" stroke="#2b6bff" stroke-width="3.5"/><g stroke="#2b6bff" stroke-width="3.5" stroke-linecap="round"><path d="M26 11v4M26 37v4M11 26h4M37 26h4M15.4 15.4l2.8 2.8M31.8 31.8l2.8 2.8M36.6 15.4l-2.8 2.8M20.2 31.8l-2.8 2.8"/></g></g></svg></div><span style="font-size:12.5px;margin-top:7px;color:#17253F">桌面设置</span></div>
+    </div>
+    <div style="position:absolute;top:66px;left:0;right:0;display:flex;justify-content:center;z-index:40">
+      <div style="background:rgba(22,42,75,0.94);color:#FFFFFF;padding:12px 28px;border-radius:999px;font-size:17px;font-weight:600;box-shadow:0 10px 28px rgba(15,35,80,.25);display:flex;align-items:center;gap:10px">
+        <span style="width:8px;height:8px;border-radius:50%;background:#F59E0B"></span>外接显示器已断开，已停止抓帧并退出全屏预览
+      </div>
+    </div>
+    <div style="position:absolute;inset:0;background:rgba(10,22,44,0.47);z-index:20"></div>
+    <div style="position:absolute;left:200px;top:118px;width:1120px;height:716px;border-radius:32px;background:rgba(248,251,255,0.97);border:1.8px solid rgba(43,107,255,0.13);box-shadow:0 6px 10px rgba(0,0,0,0.15),0 32px 80px rgba(15,35,80,0.32);z-index:25">
+      <div style="position:absolute;left:40px;top:30px;font-size:28px;font-weight:700;color:#17253F">外接显示器</div>
+      <div style="position:absolute;left:40px;top:72px;font-size:15px;color:#637292">未连接外接显示器 · 连接 HDMI / USB-C 后可开启画面回显</div>
+      <div style="position:absolute;right:32px;top:40px;font-size:15px;color:#94A2BF">返回键关闭</div>
+      
+    <div style="position:absolute;left:40px;top:108px;width:1040px;height:172px;border-radius:24px;background:rgba(148,162,191,0.08);border:1.5px dashed rgba(148,162,191,0.40)">
+      <div style="position:absolute;left:26px;top:24px;width:56px;height:56px;border-radius:16px;background:rgba(43,107,255,0.12);display:flex;align-items:center;justify-content:center"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#94A2BF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="6" height="5" rx="1" fill="#94A2BF" stroke="none"/></svg></div>
+      <div style="position:absolute;left:98px;top:22px;font-size:22px;font-weight:700;color:#637292">外屏画面回显（平板监视器）</div>
+      <div style="position:absolute;left:26px;top:90px;font-size:14px;color:#637292;line-height:1.6;width:440px">
+        把外接屏实时画面抓回平板显示，外屏 App 原生运行不变
+      </div>
+      <div style="position:absolute;left:26px;top:128px"><span style="display:inline-block;padding:4px 11px;border-radius:999px;background:rgba(148,162,191,.15);color:#7B8AA6;font-size:12.5px;font-weight:600">连接 HDMI / USB-C 外接屏后可用</span></div>
+
+      <div style="position:absolute;left:496px;top:26px;width:256px;height:120px;border-radius:20px;background:rgba(148,162,191,0.12);border:1.5px solid rgba(148,162,191,0.20);color:#94A2BF">
+        <div style="position:absolute;left:20px;top:24px"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94A2BF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11" width="6" height="5" rx="1" fill="#94A2BF" stroke="none"/></svg></div>
+        <div style="position:absolute;left:58px;top:26px;font-size:20px;font-weight:700">小窗预览</div>
+        <div style="position:absolute;left:20px;top:70px;font-size:13.5px;color:rgba(148,162,191,0.85)">连接外屏后可用</div>
+      </div>
+      <div style="position:absolute;left:768px;top:26px;width:248px;height:120px;border-radius:20px;background:rgba(148,162,191,0.24);color:#FFFFFF">
+        <div style="position:absolute;left:20px;top:24px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg></div>
+        <div style="position:absolute;left:54px;top:26px;font-size:20px;font-weight:700">全屏预览</div>
+        <div style="position:absolute;left:20px;top:70px;font-size:13.5px;color:rgba(148,162,191,0.85)">连接外屏后可用</div>
+      </div>
+    </div>
+    <div style="position:absolute;left:40px;top:304px;font-size:16px;font-weight:700;color:#637292">输出模式</div>
+    
+        <div style="position:absolute;left:40.0px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(255,255,255,0.72);border:2px solid rgba(43,107,255,0.13);">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#17253F">0 日用模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">普通手持平板桌面</div>
+          
+        </div>
+        <div style="position:absolute;left:393.3px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(255,255,255,0.72);border:2px solid rgba(43,107,255,0.13);opacity:0.45;">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#17253F">1 镜像模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">1:1 复刻平板画面到大屏</div>
+          
+        </div>
+        <div style="position:absolute;left:746.7px;top:330px;width:333.3px;height:118px;border-radius:22px;background:rgba(255,255,255,0.72);border:2px solid rgba(43,107,255,0.13);opacity:0.45;">
+          <div style="margin-top:22px;text-align:center;font-size:21px;font-weight:700;color:#17253F">2 扩展模式</div>
+          <div style="margin-top:10px;text-align:center;font-size:14px;color:#637292">外屏显示我们的桌面</div>
+          
+        </div>
+    <div style="position:absolute;left:40px;top:472px;font-size:16px;font-weight:700;color:#637292">有线投屏直控</div>
+    <div style="position:absolute;left:40.0px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">声音：显示器</div><div style="position:absolute;left:393.3px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">方位：位置 0</div><div style="position:absolute;left:746.7px;top:498px;width:333.3px;height:62px;border-radius:16px;background:rgba(255,255,255,0.78);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;padding:0 24px;font-size:18px;color:#17253F">分辨率 / 帧率 ›</div>
+    <div style="position:absolute;left:40px;top:582px;font-size:13.5px;color:#94A2BF">回显只读取外屏画面，不会关闭或打断外屏正在播放的应用；拔线自动停止抓帧并退出全屏</div>
+    <div style="position:absolute;left:40.0px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">默认桌面：已是 Y700 Desk</div><div style="position:absolute;left:393.3px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">更多设置</div><div style="position:absolute;left:746.7px;top:616px;width:333.3px;height:62px;border-radius:16px;background:rgba(43,107,255,0.07);border:1.2px solid rgba(43,107,255,0.13);display:flex;align-items:center;justify-content:center;font-size:17px;color:#17253F;font-weight:500">关闭</div>
+    
+    </div></div></div></div>
+          <div class="m-cap">两种场景共用这套视觉：① 平时未插外屏时，顶部两个回显按钮与镜像/扩展模式一起置灰，副标题提示「连接外屏后可用」；② 正在小窗或全屏预览时拔线（<code>DisplayListener</code> 检测到 <code>extDisplayId &lt; 0</code>），<b>立即停止抓帧、释放会话、全屏页 finish 回平板桌面</b>，并弹出顶部 Toast「外接显示器已断开，已停止抓帧并退出全屏预览」。</div>
+        </section>
+      
+    <section class="m-sec" id="flow">
+      <div class="m-sec-head"><h2><span class="num">7</span>交互状态流转与小窗 / 全屏规格对照</h2></div>
+      <div class="m-flow">
+        <div class="m-node"><div class="t">首页右上角卡片</div><div class="s">外接显示器（K_HERO）</div></div>
+        <div class="m-arrow">→</div>
+        <div class="m-node"><div class="t">外接显示器弹窗</div><div class="s">顶部新增「画面回显」<br/>小窗预览 ｜ 全屏预览</div></div>
+        <div class="m-arrow">→</div>
+        <div class="m-node"><div class="t">小窗预览</div><div class="s">首页悬浮 · 仅回显<br/>可拖动 · 暂停 · 关闭</div></div>
+        <div class="m-arrow">⇄</div>
+        <div class="m-node hl"><div class="t">全屏预览</div><div class="s">触屏直控外屏<br/>≡ 本机工具栏 · 房子键回桌面</div></div>
+      </div>
+      <table class="m-tbl">
+        <tr><th style="width:170px">维度</th><th>小窗预览</th><th>全屏预览</th></tr>
+        <tr><td><b>承载位置</b></td><td>平板主屏 <code>MainActivity</code> 内悬浮容器（叠在 <code>DeskView</code> 之上）</td><td>独立全屏 <code>MonitorActivity</code>（只跑在平板 <code>display 0</code>，独立 <code>taskAffinity</code>、<code>excludeFromRecents</code>，纯黑背景）</td></tr>
+        <tr><td><b>抓帧规格建议</b></td><td><code>1280×720</code>（超小外屏则按源等比）· 默认 <b>30fps</b>（省电省 GPU，设置里可给 60fps 档）</td><td>模块默认上限 <code>min(源分辨率, 3040×1710)</code>（当前 2K 屏即原生 2560×1440 或等比）· <b>60fps</b></td></tr>
+        <tr><td><b>触控注入</b></td><td><b>关闭</b>（点击/拖动小窗只操作本机窗口与标题栏按钮）</td><td><b>开启</b>（画面内多点触控经 <code>mapToExt</code> 注入外屏 displayId；黑边与本机按钮不注入）</td></tr>
+        <tr><td><b>提示条 / 焦点框</b></td><td>遵循全 App 硬规则：触屏后不显示；遥控/手柄按键唤醒后在首页显示（小窗按钮同样进 <code>lastHits</code> 参与焦点导航）</td><td>触屏态：只显示底部文字触控说明，不显示键帽。遥控/手柄态：显示本机工具栏焦点框与对应设备键帽提示</td></tr>
+        <tr><td><b>并发与切换</b></td><td colspan="2"><b>同一时刻只跑一路抓帧会话</b>：小窗 → 全屏时先停小窗 worker（<code>release</code>）再启全屏 <code>SurfaceView</code> 会话；全屏「缩为小窗」反向切换。抓帧参数可复用 <code>setSource</code> 热切换，但跨窗口容器直接重建会话最干净（毫秒级）。</td></tr>
+        <tr><td><b>退出后外屏状态</b></td><td colspan="2">任何「关闭小窗 / 退出全屏 / 拔线 / 切回主页」都<b>只停止抓帧与触摸注入，绝不 force-stop 或 removeTask 外屏 App</b>——外屏上的视频继续播、游戏继续跑。</td></tr>
+      </table>
+    </section>
+      
+    <section class="m-sec" id="keys">
+      <div class="m-sec-head"><h2><span class="num">8</span>触屏映射与遥控器 / 手柄键位规则</h2></div>
+      <div class="m-grid2">
+        <div class="m-card">
+          <h3>触屏映射与防误触细节</h3>
+          <ul>
+            <li><b>坐标换算</b>：直接复用 <code>ExtPreviewSession.mapToExt(vx, vy, viewW, viewH, extW, extH)</code> 与 <code>insidePicture()</code>；<code>extW/extH</code> 取目标外屏的逻辑显示宽高（当前 HDMI 实测 2560×1440，与抓帧像素一致），动态枚举 <code>extDisplayId</code> 绝不写死。</li>
+            <li><b>多点触控协议</b>：沿用老项目验证过的多指 <code>MotionEvent</code> 构造（<code>deviceId=-1</code> 必须保留，否则 Via 等 WebView 忽略拖拽 MOVE；<code>SOURCE_TOUCHSCREEN</code>；异步注入 mode=1 + 当前注入时间戳，即 <code>tprof=2</code> 画像，避免同步注入阻塞 5 秒和管线积压「事件太旧」）。</li>
+            <li><b>同一手势锁定同一目标屏</b>：<code>ACTION_DOWN</code> 时锁定当次 <code>targetExtId</code>，后续 MOVE/UP/CANCEL 全部发给它；若中途拔线/displayId 变化，先补发 <code>ACTION_CANCEL</code> 再切新屏，防止外屏按钮卡在按住状态。</li>
+            <li><b>触屏与提示条互斥</b>：全屏内任何手指触摸立即置 <code>touchMode=true</code>（隐藏焦点框与键帽提示条），与全 App 规则一致。</li>
+            <li><b>防自动息屏</b>：全屏预览期间给窗口加 <code>FLAG_KEEP_SCREEN_ON</code>（本机息屏超时为 60 秒，不加的话看外屏一分钟平板自己灭屏），退出全屏即移除，不改用户系统超时设置。</li>
+          </ul>
+        </div>
+        <div class="m-card">
+          <h3>遥控器 / 手柄键位建议（待你拍板）</h3>
+          <ul>
+            <li><b>小米遥控器 · 全屏普通态（工具栏收起）</b>：方向键 / OK 按现有 <code>control_ext</code> 定向规则发给外屏 App（在外屏看 B 站时用遥控上下选集、OK 暂停直接可用）；短按 <code>≡</code> 呼出本机工具栏（不再触发别的功能）；短按房子键回平板桌面并自动退出全屏监视器。</li>
+            <li><b>小米遥控器 · 本机工具栏展开态</b>：方向键移焦点（含「缩为小窗 / 外屏返回 / 暂停画面 / 退出全屏」），OK 执行，<code>≡</code> 或「返回」收起工具栏。</li>
+            <li><b>手柄 · 全屏态</b>：方向/摇杆与 A 键建议同样发给外屏（A=OK、B=外屏返回由用户选，见下方待确认），<code>Start</code> 或 <code>≡</code> 等价键呼出本机工具栏，<code>Select</code> 保留原有切操控权或退出全屏语义（开工前对齐，避免与切控制冲突）。</li>
+            <li><b>小窗内遥控焦点</b>：小窗的「全屏 / 暂停 / 关闭」三个头部按钮作为普通 <code>Hit</code> 加进 <code>DeskView</code> 的焦点体系，方向键可移到「全屏」后按 OK 放大，保证纯遥控也能走完「开弹窗 → 开小窗 → 放大全屏」全流程。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+      
+    <section class="m-sec" id="tech">
+      <div class="m-sec-head"><h2><span class="num">9</span>技术路线分析：老项目仅作参考，全部收进新 desk 独立闭环</h2></div>
+      <div class="m-card" style="margin-bottom:18px">
+        <h3>9.1 复用昨天验证成功的 Pull 模块（只复制源码，不跨仓依赖、不跑老进程）</h3>
+        <ul>
+          <li><b>复用清单</b>（按 AGENTS 规则复制精简进 <code>com.y700.desk</code>，文件头标 <code>// 源自 y700-extend-cast @ 42b639870ccd9ae21a6e4fea302156ada256db04</code>）：
+            <br/>① <code>ScreenCaptureSource.java</code>：root 侧 <code>SurfaceFlingerAIDL</code> token + <code>ScreenCapture.captureDisplay</code> 直接抓物理外屏，缓存 token/args，自动识别 <code>secure</code> 与尺寸上限；
+            <br/>② <code>ExtPreviewSession.java</code>：App 侧拉帧循环、<code>Surface.lockHardwareCanvas()</code> 本进程绘制、绝对 deadline 节流、<code>surfaceLock</code> 先置空再 join 的生命周期纪律、<code>mapToExt/insidePicture</code>；
+            <br/>③ <code>ExtPreviewClient</code> 的 Parcel 打包格式（接口名与 code 由我们自己的 Binder 约定，沿用 code 10 格式最省事）。</li>
+          <li><b>明确不搬</b>：<code>Mirror.java</code> / VD 创建与镜像链路、<code>CapPreview.java</code>（守护侧跨进程画 App Surface 的旧模型，会导致守护 SIGABRT）、老 <code>Bridge</code> FIFO 全局 <code>injDisp</code> 路由。</li>
+        </ul>
+      </div>
+      <div class="m-card" style="margin-bottom:18px">
+        <h3>9.2 新 desk 自己的 root 守护与通道（不依赖老 com.y700.probe 运行，也不注册系统服务名）</h3>
+        <div class="m-code">新 root 守护（建议独立类 com.y700.desk.MonitorDaemon，由 MonitorBridge 仿照 HomeKeyMonitor 用
+  CLASSPATH=本APK setsid app_process 拉起 + mkdir 原子锁 + pidfile/stamp 随 APK 升级自动换新旧）
+  ├─ 本地 new Binder() 子类（只通过广播交给本 App，完全不调用 ServiceManager.addService → 无服务名冲突、无 hidden API/SELinux 限制）
+  │    · transact 10  getFrame(displayId, capW, capH)：clearCallingIdentity → ScreenCaptureSource.captureOnce → 返回 err/cs/secure/capMs/HardwareBuffer
+  │    · transact 20  touch(targetDisplayId, action, idx, downTime, n, xs, ys, ids)：setDisplayId(targetDisplayId) 定向注入（无全局 injDisp）
+  │    · transact 21  key(targetDisplayId, keyCode)：定向给外屏发 KEYCODE_BACK / KEYCODE_HOME 等（供「外屏返回」按钮）
+  └─ 启动后向包 com.y700.desk 发广播 action="com.y700.desk.HANDOVER"（Bundle.putBinder("binder", binder)）
+       → App 内 MonitorBinderReceiver 收下 Binder（照搬 VdReceiver 已验证交接方式），Binder 死亡自动重连/重启守护</div>
+        <ul style="margin-top:14px">
+          <li><b>为什么不用触摸 FIFO / 全局 inj_disp</b>：每次注入在参数里带 <code>targetDisplayId</code> 并调 <code>MotionEvent.setDisplayId</code>，从机制上杜绝「退出忘复位 injDisp 导致后续触摸误打外屏」；Binder <code>oneway</code> 注入单次开销微秒~毫秒级，支撑 60~120Hz MOVE 滑动手势毫无压力，不需要每次 <code>su</code> 起进程。</li>
+          <li><b>守护互斥红线依然守住</b>：新 <code>MonitorDaemon</code> 自带独立 <code>mkdir</code> 锁，不去 grab 遥控器输入节点（遥控器仍由现有 <code>HomeKeyDaemon</code> 独占负责），只做抓帧与触摸/按键注入，与房子键守护职责清晰分离。</li>
+          <li><b>跨屏实例/焦点检查</b>：全屏 <code>MonitorActivity</code> 只在平板 <code>display 0</code> 启动（用主屏 <code>Context</code> 启动或显式 <code>setLaunchDisplayId(0)</code>），不声明 HOME/SECONDARY_HOME，不影响外屏正在显示的扩展桌面或第三方 App。</li>
+          <li><b>与 HomeKeyDaemon 房子键联动</b>：短按房子键现有逻辑会拉起 <code>MainActivity</code> 并广播 <code>HOME_RESET</code>；在 <code>HomeKeyReceiver</code> 的 <code>HOME_RESET</code> 分支顺手调 <code>MonitorActivity.finishIfOpen()</code>（复用现成的 <code>TaskbarActivity.dismissIfOpen()</code> 同款写法），保证按房子键回平板桌面时全屏预览一定被关干净、抓帧线程一定停掉，不留在后台偷偷耗电。</li>
+        </ul>
+      </div>
+      <div class="m-card">
+        <h3>9.3 SurfaceView 叠加小窗的工程细节</h3>
+        <ul>
+          <li>现在 <code>MainActivity</code> 直接 <code>setContentView(view)</code>。开小窗时改为 <code>FrameLayout</code> 容器：底层放原 <code>DeskView</code>，上层放一个「悬浮小窗 FrameLayout」（普通 View 绘制圆角外框、头部按钮和底部说明栏，中间放给 <code>ExtPreviewSession</code> 用的 <code>SurfaceView</code>）。</li>
+          <li><code>SurfaceView</code> 设 <code>setZOrderMediaOverlay(true)</code> 浮在桌面窗口之上，直角视频区四周留 8px 白边（上图圆角外框自然遮住直角边缘，避免部分机型 <code>SurfaceView</code> 圆角裁切失效露角）。触摸由悬浮容器拦截，桌面下层照常响应未遮挡区域。</li>
+          <li>拖动小窗时只更新外层容器 <code>layoutParams</code> 位置，<code>ExtPreviewSession</code> 不需要重启；<code>onPause</code> / 锁屏 / 拔线统一走 <code>setPaused(true)</code> 或 <code>release()</code>，杜绝后台继续 60fps 抓帧。</li>
+        </ul>
+      </div>
+    </section>
+      
+    <section class="m-sec" id="confirm">
+      <div class="m-q">
+        <h3>10 · 开工前请你拍板的 4 个点</h3>
+        <ol>
+          <li><b>小窗是否完全只看？</b>当前稿按「小窗仅预览不控外屏，双击画面或点『全屏』进全屏触屏」设计；位置支持拖动记忆。你是否希望小窗里也能直接点外屏？</li>
+          <li><b>全屏下物理「返回」键优先给谁？</b>稿内暂按：工具栏收起时「返回」发给外屏 App（方便看 B 站按返回退出全屏视频等），工具栏展开时「返回」收起工具栏；退出全屏用「退出全屏」按钮或短按房子键。<br/>另一种方案：「返回」优先退出全屏回小窗/桌面（不会误退外屏视频全屏，但退出监视器更依赖按键组合）——你更习惯哪一种？</li>
+          <li><b>全屏下手柄键怎么映射？</b>遥控器稿按「方向/OK 默认发外屏，短按 ≡ 开本机工具栏」。手柄这边如果 A/方向直接发外屏，那 <b>呼出本机工具栏</b>你想用 <code>Start</code> 还是 <code>Select</code>？（<code>Select</code> 目前是切换平板/外屏操控权，全屏监视器内建议让位给工具栏或退出）</li>
+          <li><b>需要「关闭外屏当前 App」入口吗？</b>稿内刻意只放「缩为小窗 / 暂停画面 / 外屏返回 / 退出全屏」，退出都不关外屏 App（需要关外屏 App 时长按房子键用任务栏关）。如果你希望全屏工具栏也能直接「关闭外屏前台应用」，我把它加到工具栏第 5 个按钮并加二次确认。</li>
+        </ol>
+      </div>
+    </section>
+    </div>
+
+    <script>
+    function fitShots() {
+      document.querySelectorAll('.m-shot').forEach(function(box) {
+        var w = box.clientWidth;
+        var inner = box.querySelector('.m-shot-in');
+        inner.style.transform = 'scale(' + (w / 1520) + ')';
+      });
+    }
+    window.addEventListener('resize', fitShots);
+    window.addEventListener('load', fitShots);
+    fitShots();
+    </script>
+</body>
+</html>
