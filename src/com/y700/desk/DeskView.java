@@ -1681,25 +1681,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private void launchItemOnExt(final AppRepo.Item it, final int extId) {
         if (it == null || it.launch == null || extId < 0) { launchItem(it); return; }
-        Display d = mc.extDisplay();
-        final int[] sz = new int[]{2560, 1440};
-        if (d != null) {
-            android.graphics.Point p = new android.graphics.Point();
-            d.getRealSize(p);
-            if (p.x > 0 && p.y > 0) { sz[0] = p.x; sz[1] = p.y; }
-        }
-        try {
-            Intent l = new Intent(it.launch).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(extId).setLaunchBounds(new Rect(0, 0, sz[0], sz[1]));
-            host.startActivity(l, opt.toBundle());
-        } catch (Throwable t) {
-            new Thread(new Runnable() {
-                @Override public void run() {
-                    if (it.cls != null) RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -n " + it.pkg + "/" + it.cls, 5000);
-                    else RootExec.run("/system/bin/am start --display " + extId + " -a android.intent.action.MAIN -c android.intent.category.LAUNCHER", 5000);
-                }
-            }).start();
-        }
+        // 统一交给 ExtAppLauncher：温和 am start 拉起（不杀进程），若落入 freeform 则按需注入官方全屏快捷键 Win+↑；
+        // 已是全屏（如 B 站）不打扰；无 root 时回退不带 setLaunchBounds 的普通启动。
+        ExtAppLauncher.launchAsync(host, it, extId, new Runnable() {
+            @Override public void run() {
+                ExtAppLauncher.launchFallback(host, it, extId);
+            }
+        });
     }
 
     private void openSystemNavSettings() {
