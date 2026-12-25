@@ -109,6 +109,11 @@
     - **操控权悬浮图标（`SurfaceControl` 纯几何图层）**：`SurfaceControl.Builder` 设 `setBufferSize(112,112)`、`setFormat(PixelFormat.RGBA_8888)`、`setOpaque(false)` + `new Surface(sc)`（反射构造器）→ `s.lockCanvas(null)` 软件画布（**禁用 `lockHardwareCanvas`**）先 `drawColor(0, PorterDuff.Mode.CLEAR)` 清透明底再画**不透明蓝圆 `0xFF2B6BFF` + 白线几何遥控器**（**严禁 `drawText` / 设 Typeface**，裸 app_process 未初始化字体系统必触发 Skia `src == nullptr && gDefaultTypeface == nullptr` 断言崩溃）→ Transaction 设 `setLayerStack`（从 `DisplayManagerGlobal.getInstance().getDisplayInfo(dispId).layerStack` 反射取真实值）+ `setPosition(dispW - BADGE_PX - 56, 96)` + `setLayer(2000000)` + `show()`。显隐状态机：`remoteActive` 初始 false，收到遥控器任意有效键置 true，触摸屏 `BTN_TOUCH=1` 或 App 切回 touchMode 后置 false（两屏都不显示）；`remoteActive && control_ext && extId>0` 显示在外屏右上角，否则显示在平板屏右上角。图层不抢焦点不吃触摸、天然最上层压第三方 App，守护进程被杀由 SurfaceFlinger 自动回收零残留。
     - **`sendevent` 端到端自测**：守护 grab 物理节点后，用 root `sendevent /dev/input/event10 1 <code> 1; sendevent /dev/input/event10 0 0 0; sleep <s>; sendevent /dev/input/event10 1 <code> 0; sendevent /dev/input/event10 0 0 0` 写入的内核事件**直达 grab 者（守护）而不进 InputReader**，完美模拟实体遥控器按键走完整守护链路（已在物理在线节点验证方向键焦点框、短按弹桌面菜单、长按切 `control_ext`、图标跨屏跳转与触屏隐藏全部通过）。普通 `input keyevent` 注入是虚拟设备事件，绕过 grab 且被 `InputTracker` 忽略，不可用于验证物理遥控器路由。`am start` 在外屏拉第三方 App 必须加 `--windowingMode 1`，否则 ZUI PC 模式默认建 freeform 小窗。
 
+13. **插外屏时内置屏周期闪屏/细横纹暗块（2026-12-25 未最终定根因，暂观察中，用户决定先搁置）**：
+    - **完整排查档案与复发 SOP**：见 **`docs/external-display-flicker.md`**（含已排除清单、ZUI `RefreshRateSelector` 双逻辑/`getLauncherOnLocked=0` 线索、任务亲和性跨屏迁移线索、下次照抄级步骤）。可复用只读采集与分析工具在 **`tools/flicker/`**（`collect_still.ps1` 静态期快照、`scan_dark_peaks.py` 本地 4K 暗块扫描/内置 Iris mTLS 拉片）。
+    - **当前状态**：用户将系统刷新率档位切到「极致」且外屏稳定在线后，30 秒静止观察「没闪」（主屏稳在 144Hz、内核 0 跳变）；但「极致」实测只改 `peak_refresh_rate=144`，`min_refresh_rate` 仍 60、`getAutoRefreshLocked` 仍 1。临时改过的其他设置均已恢复原值。
+    - **防重踩纪律**：① 截屏/screencap 抓不到此类物理瞬态闪，必须用相机拍（Iris）；② 严禁在未做跨外设对照、未核对人为拔插/锁屏时间前归因「线材/屏幕硬件坏」或擅自 `pm enable com.zui.launcher`；③ 平静期 0 跳变不能当作某开关生效的证据；④ Iris 拉片段默认 `wait=false` 切历史缓存，禁止在设备上用 `MediaMetadataRetriever` seek 4K。
+
 ## 5. 进度汇报与 Git 纪律
 
 - 遵循老仓库《进度汇报制度》：连续工作超过 10 分钟发一条 ≤3 行简短进度；阶段节点（定位完 → 改完 → 构建完 → 验证完）顺手报；同一错误连续失败 2 次或卡在权限/环境问题上，停下来如实汇报现象、已尝试内容和所需协助，不闷头重试。
