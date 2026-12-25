@@ -380,9 +380,15 @@ public class MainActivity extends Activity {
     void dispatchToControlledTarget(String action) {
         if (view == null) return;
         if ("handoff".equals(action)) {
+            if (Store.sp(this).getBoolean("monitor_full", false)) return; // 全屏监视期间操控权固定在外屏，禁止误翻转
             mc.toggleControlExt(new ModeController.ToastSink() {
                 @Override public void toast(final String s) { view.toast(s); }
             });
+            return;
+        }
+        // 全屏监视期间：外屏桌面实例收到的方向/OK/返回一律在外屏本地消费，绝不按 control_ext 转给平板隐藏桌面
+        if (displayId != Display.DEFAULT_DISPLAY && Store.sp(this).getBoolean("monitor_full", false)) {
+            view.handleAction(action);
             return;
         }
         MainActivity target = resolveTargetInstance(this);

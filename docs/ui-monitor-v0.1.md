@@ -158,7 +158,7 @@
    - `MonitorActivity` 移除底部 4 钮本机工具栏、「本机按钮 / 缩为小窗」胶囊、左上状态胶囊与底部提示条，**全屏只画右上角一个蓝色「退出全屏」胶囊**（连 `FLAG_SECURE` 安全占位遮罩也画在其下方，确保任何画面下都能点退出）。
    - **触屏**：除「退出全屏」按钮外的所有触点（含多指）全部映射注入外屏 `extId`（16:9 上下黑边内触点也 clamp 到画面边缘转发，无触控死角）；`onBackPressed` 也向 `extId` 注入 BACK，不按返回键退出本机全屏。
    - **实体小米遥控器（`HomeKeyDaemon` grab 独占路由，`monitor_full=true` 期间）**：
-     - 方向（103/108/105/106）、OK（28）、返回（158）全部由 `resolveKeyTargetDisplayId()` 直接发往 `monitorExtId()`（被监视外屏），不再检查 `monitor_toolbar`（固定 `false`），也不受 `control_ext` 原值干扰，且全屏期间不改 `control_ext` 原值。
+     - 方向（103/108/105/106）、OK（28）、返回（158）全部由 `resolveKeyTargetDisplayId()` 直接发往 `monitorExtId()`（被监视外屏）。同时全屏期间 `control_ext` 会被同步置为 `true`（使外屏 `MainActivity` 焦点框、提示条与本地按键路由一致指向外屏），所有退出全屏路径再统一写回 `control_ext=false` 交还主屏（详见 §8.4）。
      - 短按 `≡`（<520ms 松手）：`KEYCODE_MENU` 注入 `monitorExtId()` 给外屏前台 App 弹自己的菜单。
      - **长按 `≡`（≥520ms，`MENU_LONG_MS`）**：守护本地计时触发，置 `menuLongFired=true` 并广播 `com.y700.desk.action.MON_FULL_EXIT_SMALL`，松手 UP 一并吞掉（外屏 App 收不到菜单键、不会弹自己的菜单，也不走原来的 `control_ext` 翻转分支）。`HomeKeyReceiver` 收到后执行 `MonitorActivity.exitFullToSmallAndHandControl`：
        1. `control_ext=false` 立即 `.commit()` 落盘 + `ModeController.notifyAllMain()`（输入路由立刻交回平板主屏）；
@@ -187,3 +187,19 @@
 1. **小窗去掉暂停按钮**：小窗不暂停、持续拉流，头部右侧只保留 `fps` 数值、蓝色「全屏」胶囊与「关闭 ×」（删除 `pauseRect`/`userPaused`/`applyPauseState`，`fullRect` 右移至 `w-140s..w-52s`、`fpsRight=w-150s` 保持间距）。
 2. **全屏下短按小房子回「扩展屏的主屏」而非退回平板**：原实现 `HomeKeyDaemon.onHouseDown` 在 `monitor_full` 时硬编码目标 `displayId=0` 触发 `HOME_RESET` 里的 `MonitorActivity.dismissIfOpen()`，导致退回平板主屏。现改为全屏监视期间 `onHouseDown` 目标屏取 `monitorExtId()`：`am start --display <extId> ... MainActivity` + `HOME_RESET(displayId=extId)` 只把外屏桌面切到外屏前台并复位外屏主屏状态，外屏 `displayId != 0` 因此不会调用 `dismissIfOpen()`。平板 `MonitorActivity` 原实例继续前台全屏、`monitor_full` 保持 `true`、画面实时切到外屏桌面。
    - 真机实测（外屏 displayId=155）：全屏下先在外屏打开图库（外屏 `mFocusedApp=com.zui.gallery`），用 `sendevent /dev/input/event10` 短按房子键（102，0.1s）后：外屏 `mFocusedApp` 变为 `com.y700.desk/.MainActivity`，平板 `mFocusedApp` 仍为同一个 `MonitorActivity`（ActivityRecord 实例未变），prefs `monitor_full=true`；截屏确认全屏画面已显示外屏桌面，仅右上角保留「退出全屏」。
+
+### 8.4 v0.2.2 全屏操控失效修复（2026-12-25 用户第四轮反馈，已真机验证）
+- **现象**：全屏后右上角有蓝色遥控器圆图标（看似控制权已在外屏），但方向、OK、返回全部无效，只有长按 `≡` 能退出全屏。
+- **根因**：蓝色圆图标由 `HomeKeyDaemon.tickBadges` 按 `monitor_full && remoteActive` 独立绘制，**与 `control_ext` 无关**，因此不代表桌面内部归属。而 v0.2/v0.2.1 原设计「全屏期间不改 `control_ext` 原值」：当进全屏前 `control_ext=false` 时：
+  1. 守护把方向/OK/返回 `setDisplayId` 注入到外屏 `monitorExtId()` 的外屏 `MainActivity`；
+  2. 但 `MainActivity.dispatchKeyEvent` → `dispatchToControlledTarget` → `resolveTargetInstance` 判断 `Store.controlExt` 为 false，又把动作二次转发给**被 `MonitorActivity` 盖在背后的平板桌面实例**执行；
+  3. 同时 `DeskView.isControlledScreen()` 为 false，外屏不画焦点框，反而显示「手柄/遥控正在操控平板 · 长按≡切到外屏桌面」虚线胶囊；
+  4. 长按 `≡` 在守护内部直接消费发广播，不经过上述桌面二次路由，所以唯独它有效。
+- **修复（代码已落地）**：
+  1. `MonitorActivity.commitMonitorState()` 写入 `control_ext=true`（`.commit()` 同步落盘，不调用 `toggleControlExt` 以免 `bringTaskToFront` 强行把外屏第三方 App 切回桌面）并调 `mc.notifyAllMain()`，保证全屏期间守护、`Store.controlExt`、外屏桌面焦点框与提示条完全一致指向外屏；`clearMonitorState()` 统一写 `monitor_full=false` 和 `control_ext=false` 并 `notifyAllMain()`，覆盖右上退出、长按≡、拔线退出等所有路径交还主屏。
+  2. `MainActivity.dispatchToControlledTarget` 双保险：`monitor_full=true` 时忽略桌面内 `"handoff"` 翻转（由守护长按≡统一处理）；且 `displayId != Display.DEFAULT_DISPLAY` 的外屏实例收到导航动作时一律本地 `view.handleAction(action)` 执行，绝不按 `control_ext` 跨屏转发。
+- **真机验证（初始 `control_ext=false`、外屏 displayId=156 前提）**：
+  - 进入全屏后 prefs 变为 `monitor_full=true`、`control_ext=true`；`sendevent` 连按两次右键（106），回显画面里外屏桌面显示「手柄/遥控操控中 / ● 当前操控：外屏桌面」，蓝色焦点框落到外屏 Dock「全部应用」；
+  - OK（28）打开外屏抽屉、BACK（158）关闭外屏抽屉，平板 `MonitorActivity` 全程前台不变；
+  - 外屏前台切到第三方图库（`com.zui.gallery`）后注入方向/OK/BACK，BACK 将外屏图库退回外屏桌面（焦点框在外屏「夸克网盘」上可见），平板 `MonitorActivity` 与 `monitor_full=true` 保持不变；
+  - 长按 `≡`（0.7s）后 `monitor_full=false`、`control_ext=false`，平板回到 `MainActivity` 主屏且 `TYPE_ACCESSIBILITY_OVERLAY`（`mBaseLayer=311000`）悬浮小窗自动重新挂出并以 30fps 拉流（蓝遥控角标回到平板右上角）；关闭小窗后无障碍服务保持正常开启。

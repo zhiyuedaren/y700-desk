@@ -208,14 +208,18 @@ public class MonitorActivity extends Activity {
                 .putBoolean("monitor_full", true)
                 .putBoolean("monitor_toolbar", false)
                 .putInt("monitor_ext_id", extId)
+                .putBoolean("control_ext", true) // 全屏只有一面扩展屏：操控归属同步到外屏，桌面焦点框/提示与按键路由一致
                 .commit();
+        if (mc != null) mc.notifyAllMain();
     }
 
     private void clearMonitorState() {
         Store.sp(this).edit()
                 .putBoolean("monitor_full", false)
                 .putBoolean("monitor_toolbar", false)
+                .putBoolean("control_ext", false) // 退出全屏统一交还控制权给平板主屏
                 .commit();
+        if (mc != null) mc.notifyAllMain();
     }
 
     @Override
