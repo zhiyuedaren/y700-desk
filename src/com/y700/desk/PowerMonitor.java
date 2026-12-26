@@ -25,6 +25,7 @@ final class PowerMonitor {
         boolean charging;
         boolean bypass;
         boolean bypassKnown;
+        int maintStopLevel; // 电池保养限充阈值（0=未开启限充停充，如 80；<0=开启但阈值未知）
         float tempC = Float.NaN;
         float inputW = -1f;
         float batteryW = -1f;
@@ -94,7 +95,7 @@ final class PowerMonitor {
         } catch (Throwable ignored) { }
 
         String cmd = "export PATH=/system/bin:/system_ext/bin:$PATH; "
-                + "echo @@D; dumpsys zuibattery 2>/dev/null | grep -E 'AC powered|USB powered|level:|status:|Battery bypass status'; "
+                + "echo @@D; dumpsys zuibattery 2>/dev/null | grep -E 'AC powered|USB powered|level:|status:|Battery bypass status|Battery StopCharging Status'; "
                 + "echo @@U; cat /sys/class/power_supply/usb/online /sys/class/power_supply/usb/voltage_now /sys/class/power_supply/usb/current_now 2>/dev/null; "
                 + "echo @@B; cat /sys/class/power_supply/battery/current_now /sys/class/power_supply/battery/voltage_now 2>/dev/null";
         RootExec.Result r = RootExec.run(cmd, 4000);
@@ -118,6 +119,8 @@ final class PowerMonitor {
                         s.bypass = v.startsWith("true");
                         s.bypassKnown = true;
                     }
+                } else if (l.startsWith("Battery StopCharging Status:")) {
+                    s.maintStopLevel = parseMaintStopLevel(l);
                 }
             }
         }
@@ -182,6 +185,36 @@ final class PowerMonitor {
                 });
             }
         });
+    }
+
+    /** 保养限充开启时返回阈值百分比（如 80），未开启返回 0。 */
+    static int parseMaintStopLevel(String line) {
+        if (line == null) return 0;
+        int idx = line.indexOf("Battery StopCharging Status:");
+        if (idx < 0) return 0;
+        String v = line.substring(idx + "Battery StopCharging Status:".length()).trim().toLowerCase(java.util.Locale.US);
+        if (!v.startsWith("true")) return 0;
+        int li = v.indexOf("l:");
+        if (li < 0) return -1;
+        StringBuilder num = new StringBuilder();
+        for (int i = li + 2; i < v.length(); i++) {
+            char ch = v.charAt(i);
+            if (ch >= '0' && ch <= '9') num.append(ch); else if (num.length() > 0) break;
+        }
+        try { return Integer.parseInt(num.toString()); } catch (Throwable t) { return -1; }
+    }
+
+    /**
+     * 统一的电池充/停充状态文案（「插电未充」区分：旁路直供 / 保养限充停充 / 普通停充）：
+     * - 旁路开启且插电：电源绕过电池直供主板，电池不进电是正常的 →「旁路直供」；
+     * - 电池保养限充开启停充 →「限充XX%」（阈值未知则「保养停充」）。
+     */
+    static String chargeStatusText(boolean plugged, boolean charging, boolean bypass, int maintStopLevel) {
+        if (plugged && bypass) return "旁路直供";
+        if (charging) return "充电中";
+        if (plugged && maintStopLevel != 0) return maintStopLevel > 0 ? "限充" + maintStopLevel + "%" : "保养停充";
+        if (plugged) return "插电未充";
+        return "未充电";
     }
 
     private static String[] nonEmptyLines(String s) {

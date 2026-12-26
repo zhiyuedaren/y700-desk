@@ -58,6 +58,7 @@ final class TaskbarData {
         boolean charging;
         boolean plugged;
         boolean bypass, bypassKnown;
+        int maintStopLevel;
         float inputW = -1f, batteryW = -1f;
     }
 
@@ -68,7 +69,7 @@ final class TaskbarData {
                     + "cat /sys/class/kgsl/kgsl-3d0/max_gpuclk 2>/dev/null; echo; "
                     + "echo '@@STAT'; head -1 /proc/stat; echo '@@MEM'; "
                     + "grep -E 'MemTotal|MemAvailable' /proc/meminfo 2>/dev/null; "
-                    + "echo '@@PWR'; dumpsys zuibattery 2>/dev/null | grep -E 'Battery bypass status|AC powered|USB powered'; "
+                    + "echo '@@PWR'; dumpsys zuibattery 2>/dev/null | grep -E 'Battery bypass status|AC powered|USB powered|Battery StopCharging Status'; "
                     + "echo '@@USB'; cat /sys/class/power_supply/usb/online /sys/class/power_supply/usb/voltage_now /sys/class/power_supply/usb/current_now /sys/class/power_supply/battery/current_now /sys/class/power_supply/battery/voltage_now 2>/dev/null";
 
     private static final Pattern ROOT_RE = Pattern.compile("^RootTask\\s+id=\\d+.*?displayId=(\\d+)");
@@ -185,6 +186,7 @@ final class TaskbarData {
                 String v = l.substring(l.indexOf(':') + 1).trim().toLowerCase(java.util.Locale.US);
                 if (v.startsWith("true") || v.startsWith("false")) { s.bypass = v.startsWith("true"); s.bypassKnown = true; }
             } else if (l.startsWith("AC powered:") && l.toLowerCase(java.util.Locale.US).endsWith("true")) s.plugged = true;
+            else if (l.startsWith("Battery StopCharging Status:")) s.maintStopLevel = PowerMonitor.parseMaintStopLevel(l);
         }
         String[] uv = new String[8];
         int ui = 0;

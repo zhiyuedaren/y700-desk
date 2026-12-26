@@ -572,7 +572,7 @@ final class TaskbarView extends View {
             if (s.batteryPct >= 0) {
                 big[4] = String.valueOf(s.batteryPct);
                 small[4] = "%";
-                sub[4] = s.bypass ? "旁路中" : (s.charging ? "充电中" : (s.plugged ? "插电未充" : "未充电"));
+                sub[4] = PowerMonitor.chargeStatusText(s.plugged, s.charging, s.bypass, s.maintStopLevel);
                 pct[4] = s.batteryPct / 100f;
                 if (s.batteryPct <= 20 && !s.charging && !s.bypass) warn[4] = 2;
             } else { big[4] = "—"; small[4] = ""; sub[4] = "不可用"; }

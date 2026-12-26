@@ -430,18 +430,22 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         curX = batX - 10f - bp.measureText(bstr) - 14f;
 
         if (!isExternal) {
-            String csTxt;
+            String csTxt = ps != null
+                    ? PowerMonitor.chargeStatusText(ps.plugged, ps.charging, ps.bypass, ps.maintStopLevel) : "未充电";
             int cBg, cFg, cDot;
-            if (ps != null && ps.charging) {
-                csTxt = "充电中";
+            if ("充电中".equals(csTxt)) {
                 cBg = th.dark ? 0x2622C55E : 0x1622C55E;
                 cFg = th.dark ? 0xFF4ADE80 : 0xFF15803D;
                 cDot = th.dark ? 0xFF4ADE80 : 0xFF22C55E;
+            } else if ("旁路直供".equals(csTxt)) {
+                cBg = th.blueSoft; cFg = th.blueStrong; cDot = th.blue;
+            } else if (csTxt.startsWith("限充") || "保养停充".equals(csTxt)) {
+                cBg = th.dark ? 0x26F59E0B : 0x1AD97706;
+                cFg = th.dark ? 0xFFFBBF24 : 0xFFB45309;
+                cDot = th.dark ? 0xFFFBBF24 : 0xFFF59E0B;
             } else if (ps != null && ps.plugged) {
-                csTxt = "插电未充";
                 cBg = th.blueSoft; cFg = th.blueStrong; cDot = th.blue;
             } else {
-                csTxt = "未充电";
                 cBg = th.glass; cFg = th.textSub; cDot = th.textFaint;
             }
             curX = drawStatusChip(c, curX, cy, csTxt, cBg, cFg, cDot) - 8f;
@@ -1917,7 +1921,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private String bypassSettingValue() {
         PowerMonitor.Snap ps = PowerMonitor.get(host.getApplicationContext());
         String s = ps.bypassKnown ? (ps.bypass ? "已开启 ✓（点击关闭）" : "未开启（点击开启）") : "状态检测中…";
-        return s + (ps.plugged ? " · 已接电源" : " · 未接电源");
+        return s + (ps.plugged ? " · " + PowerMonitor.chargeStatusText(ps.plugged, ps.charging, ps.bypass, ps.maintStopLevel) : " · 未接电源");
     }
 
     private void toggleBypassFromSettings() {
