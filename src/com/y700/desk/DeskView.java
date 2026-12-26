@@ -401,7 +401,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private void drawStatusRow(Canvas c, float dw) {
         c.drawText("Y700 Desk", 48, 35, Theme.text(19f, th.textMain, true));
         int st = mc.state();
-        String modeLabel = st == ModeController.ST_EXTEND ? "扩展模式" : st == ModeController.ST_MIRROR ? "镜像模式" : "未接外屏";
+        String modeLabel = st == ModeController.ST_EXTEND ? "扩展模式" : st == ModeController.ST_MIRROR ? "镜像模式" : (mc.isCableConnected() ? "已插线待连" : "未接外屏");
         float chipW = modeLabel.length() * 14f + 36f;
         rr(c, 166, 16, chipW, 26, 13, Theme.paint(th.blueSoft));
         c.drawCircle(179, 29, 3.2f, Theme.paint(th.blue));
@@ -681,7 +681,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private String extSummaryText() {
         String s = mc.extSummary();
-        return mc.extDisplayId() >= 0 ? ("已连接 · " + s) : "未连接 · 点按设置有线投屏";
+        if (mc.extDisplayId() >= 0) return "已连接 · " + s;
+        return mc.isCableConnected() ? "已插线 · 外屏待恢复，点按连接" : "未连接 · 点按设置有线投屏";
     }
 
     private String heroSubText() {
@@ -1287,12 +1288,14 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private void drawModePopup(Canvas c, List<Hit> hits) {
         float w = Math.min(1080f, designW() - 48f), mh = Math.min(656f, designH() - 48f);
         boolean extOk = mc.extDisplayId() >= 0;
+        boolean cableOk = extOk || mc.isCableConnected();
         int realSt = mc.state();
         boolean switching = mc.isSwitchingMode();
         boolean audioSw = mc.isSwitchingAudio();
         String sub = extOk
                 ? ("已连接 · 当前为" + (realSt == ModeController.ST_EXTEND ? "扩展模式" : "镜像模式") + " · " + mc.extSummary())
-                : "未连接外接显示器 · 插上 USB-C / HDMI 线后可切换模式与声音";
+                : (cableOk ? "已插线 · 外屏显示尚未就绪，点击下方模式即可恢复连接"
+                           : "未连接外接显示器 · 插上 USB-C / HDMI 线后可切换模式与声音");
         drawModalFrame(c, "外接显示器", sub, w, mh);
         float yTop = modalCard.top;
         float x = modalCard.left + 32, R = modalCard.right - 32;
@@ -1345,7 +1348,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         Paint hintP = Theme.text(13.5f, switching ? th.blueStrong : th.textSub, switching);
         hintP.setTextAlign(Paint.Align.RIGHT);
         String hintTxt = switching ? "正在切换中，系统过渡约需几秒，请勿重复点击…"
-                : (extOk ? "状态实时同步系统 · 切镜像会关闭外屏已打开的应用" : "连接外接显示器后即可切换");
+                : (extOk ? "状态实时同步系统 · 切镜像会关闭外屏已打开的应用"
+                         : (cableOk ? "外屏逻辑屏待恢复 · 点击模式即可重新连接" : "连接外接显示器后即可切换"));
         c.drawText(hintTxt, R, modeLblY, hintP);
 
         int[] modeVals = {ModeController.ST_EXTEND, ModeController.ST_MIRROR};
@@ -1360,17 +1364,17 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             boolean isTarget = switching && mc.switchingTargetMode() == val;
             float l = x + i * (mW + mGap), t = mTop;
             rr(c, l, t, mW, mH, 22, Theme.paint(sel ? th.blueSoft : (th.dark ? 0xB3192D4B : 0xD9FFFFFF)));
-            rr(c, l, t, mW, mH, 22, Theme.stroke(sel ? th.blue : th.glassBorder, sel ? 2.4f : 1.3f));
+            rr(c, l, t, mW, mH, 22, Theme.stroke(sel ? th.blue : (cableOk ? withAlpha(th.blue, 0x55) : th.glassBorder), sel ? 2.4f : 1.3f));
 
-            int fg = !extOk ? th.textFaint : (sel ? th.blueStrong : th.textMain);
-            rr(c, l + 22, t + 32, 54, 54, 15, Theme.paint(extOk ? (sel ? th.blue : th.blueSoft) : th.glass));
-            Theme.drawIcon(c, mIcons[i], l + 49, t + 59, 28, extOk && sel ? Color.WHITE : (extOk ? th.blue : th.textFaint));
+            int fg = !cableOk ? th.textFaint : (sel ? th.blueStrong : th.textMain);
+            rr(c, l + 22, t + 32, 54, 54, 15, Theme.paint(cableOk ? (sel ? th.blue : th.blueSoft) : th.glass));
+            Theme.drawIcon(c, mIcons[i], l + 49, t + 59, 28, cableOk && sel ? Color.WHITE : (cableOk ? th.blue : th.textFaint));
 
             c.drawText(mTitles[i], l + 92, t + 45, Theme.text(21f, fg, true));
-            c.drawText(extOk ? mSubs[i] : "未连接外接显示器", l + 92, t + 75, Theme.text(13.5f, extOk ? th.textSub : th.textFaint, false));
+            c.drawText(extOk ? mSubs[i] : (cableOk ? "已插线 · 点击重新连接" : "未连接外接显示器"), l + 92, t + 75, Theme.text(13.5f, cableOk ? th.textSub : th.textFaint, false));
 
-            String pillTxt = isTarget ? "切换中…" : (sel ? "● 当前模式" : (extOk ? "点击切换" : "未连接"));
-            Paint pp = Theme.text(13f, isTarget || sel ? th.blueStrong : th.textFaint, true);
+            String pillTxt = isTarget ? "切换中…" : (sel ? "● 当前模式" : (extOk ? "点击切换" : (cableOk ? "恢复连接" : "未连接")));
+            Paint pp = Theme.text(13f, isTarget || sel ? th.blueStrong : (cableOk ? th.blue : th.textFaint), true);
             float pw = pp.measureText(pillTxt) + 26f;
             rr(c, l + mW - pw - 20, t + 20, pw, 28, 14, Theme.paint(isTarget || sel ? th.blueSoft : (th.dark ? 0x33FFFFFF : 0x14000000)));
             c.drawText(pillTxt, l + mW - pw - 20 + 13, t + 39, pp);

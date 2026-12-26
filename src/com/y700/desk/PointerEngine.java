@@ -189,7 +189,7 @@ final class PointerEngine {
     private PointerEngine() {
         initReflection();
         loadModes();
-        ensureCursorLayer();
+        // 光标图层改为惰性创建：仅在真正需要显示且 SF 图层安全时才创建，不在启动时提前建空图层
         // 前台包轮询线程（每 600ms 一次 dumpsys activity activities，轻量解析 topResumedActivity）
         Thread fg = new Thread(new Runnable() {
             @Override public void run() {
@@ -814,11 +814,12 @@ final class PointerEngine {
 
         // 5) 同步光标图层位置 / 重绘
         boolean anim = (now - clickAtMs < CLICK_RIPPLE_MS) || (now - pulseAtMs < PULSE_RING_MS);
-        if (wantShown != lastCursorShown || wantShown && (anim || sub != cursorLayerStyle || disp != cursorLayerDisp)) {
-            if (wantShown) drawAndShowCursor(disp, anim, now);
-            else hideCursorLayer();
-            lastCursorShown = wantShown;
-        } else if (wantShown) {
+        if (!wantShown) {
+            hideCursorLayer();
+            lastCursorShown = false;
+        } else if (!lastCursorShown || !cursorLayerShown || anim || sub != cursorLayerStyle || disp != cursorLayerDisp) {
+            lastCursorShown = drawAndShowCursor(disp, anim, now);
+        } else {
             updateCursorPositionOnly(disp);
         }
 
@@ -878,9 +879,8 @@ final class PointerEngine {
         boolean modeHere = isPointerOnDisp(disp);
         boolean idleVisible = (now - lastActivityMs < POINTER_HIDE_MS) || dragging;
         boolean show = modeHere && HomeKeyDaemon.remoteActive && idleVisible && posInitialized;
-        if (show) drawAndShowCursor(disp, (now - clickAtMs < CLICK_RIPPLE_MS) || (now - pulseAtMs < PULSE_RING_MS), now);
-        else hideCursorLayer();
-        lastCursorShown = show;
+        if (show) lastCursorShown = drawAndShowCursor(disp, (now - clickAtMs < CLICK_RIPPLE_MS) || (now - pulseAtMs < PULSE_RING_MS), now);
+        else { hideCursorLayer(); lastCursorShown = false; }
         notifyStateIfChanged(disp, modeHere, HomeKeyDaemon.remoteActive);
     }
 
@@ -932,13 +932,37 @@ final class PointerEngine {
     }
 
     // ==================== SurfaceControl 纯几何光标（严禁 drawText） ====================
+    // 线程模型：以下方法均在 ptr 单线程执行器内串行调用；SF 异常清理由 onSfLayerHandlesInvalidatedExternal 投递回 ptr 线程执行。
+
+    static void onSfLayerHandlesInvalidatedExternal(final String why) {
+        PointerEngine inst = get();
+        inst.submit(new Runnable() {
+            @Override public void run() {
+                get().dropCursorHandlesLocal();
+            }
+        });
+    }
+
+    /** 本地丢弃光标图层句柄（绝不向 SF 发旧句柄事务）。仅在 ptr 线程调用。 */
+    private void dropCursorHandlesLocal() {
+        cursorLayerShown = false;
+        lastCursorShown = false;
+        cursorSc = null;
+        cursorLayerDisp = -999;
+        cursorLayerStyle = -1;
+        if (cursorSurface != null) {
+            try { cursorSurface.release(); } catch (Throwable ignored) { }
+            cursorSurface = null;
+        }
+    }
 
     private float cursorScale() {
         return Math.max(1.05f, Math.min(1.85f, W / 1920f));
     }
 
-    private void ensureCursorLayer() {
-        if (cursorSc != null && cursorSurface != null) return;
+    private boolean ensureCursorLayer() {
+        if (cursorSc != null && cursorSurface != null) return true;
+        if (!HomeKeyDaemon.isLayerGraphicsSafe()) return false;
         try {
             Class<?> bCls = Class.forName("android.view.SurfaceControl$Builder");
             Object builder = bCls.getConstructor().newInstance();
@@ -946,71 +970,101 @@ final class PointerEngine {
             bCls.getMethod("setBufferSize", int.class, int.class).invoke(builder, BUF, BUF);
             bCls.getMethod("setFormat", int.class).invoke(builder, PixelFormat.RGBA_8888);
             bCls.getMethod("setOpaque", boolean.class).invoke(builder, false);
-            cursorSc = bCls.getMethod("build").invoke(builder);
+            Object sc = bCls.getMethod("build").invoke(builder);
             Constructor<Surface> scC = Surface.class.getConstructor(Class.forName("android.view.SurfaceControl"));
             scC.setAccessible(true);
-            cursorSurface = scC.newInstance(cursorSc);
-        } catch (Throwable t) { System.out.println("ptr create layer err " + t); }
+            Surface s = scC.newInstance(sc);
+            cursorSc = sc;
+            cursorSurface = s;
+            cursorLayerShown = false;
+            cursorLayerStyle = -1;
+            cursorLayerDisp = -999;
+            return true;
+        } catch (Throwable t) {
+            HomeKeyDaemon.noteLayerFailure("ensureCursorLayer", t);
+            return false;
+        }
     }
 
-    private void drawAndShowCursor(int disp, boolean anim, long now) {
-        ensureCursorLayer();
-        if (cursorSc == null || cursorSurface == null) return;
-        // 为避免 60Hz 移动时每次 lockCanvas 开销，仅在需要重绘状态/动画/换屏时重画缓冲
-        int styleKey = sub * 10 + (anim ? 1 : 0);
-        if (anim || disp != cursorLayerDisp || cursorLayerStyle != sub || !cursorLayerShown || styleKey != cursorLayerStyle) {
-            if (anim || disp != cursorLayerDisp || cursorLayerStyle != sub || !cursorLayerShown) {
-                drawCursorBitmap(disp, now);
-                cursorLayerDisp = disp;
-                cursorLayerStyle = sub;
-            }
+    private boolean drawAndShowCursor(int disp, boolean anim, long now) {
+        if (!HomeKeyDaemon.isLayerGraphicsSafe()) return false;
+        if (!ensureCursorLayer() || cursorSc == null || cursorSurface == null) return false;
+        // 仅在需要重绘状态/动画/换屏时重画缓冲
+        boolean needDraw = anim || disp != cursorLayerDisp || cursorLayerStyle != sub || !cursorLayerShown;
+        if (needDraw) {
+            if (!drawCursorBitmap(disp, now)) return false;
+            cursorLayerDisp = disp;
+            cursorLayerStyle = sub;
         }
+        float k = cursorScale();
+        float px = x - TIP_BX, py = y - TIP_BY;
+        int layerStack = HomeKeyDaemon.getLayerStack(disp);
         try {
-            float k = cursorScale();
             Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
             Object tx = txCls.getConstructor().newInstance();
             Class<?> scClass = Class.forName("android.view.SurfaceControl");
-            int layerStack = HomeKeyDaemon.getLayerStack(disp);
             txCls.getMethod("setLayerStack", scClass, int.class).invoke(tx, cursorSc, layerStack);
-            txCls.getMethod("setPosition", scClass, float.class, float.class)
-                    .invoke(tx, cursorSc, x - TIP_BX, y - TIP_BY);
+            txCls.getMethod("setPosition", scClass, float.class, float.class).invoke(tx, cursorSc, px, py);
             txCls.getMethod("setLayer", scClass, int.class).invoke(tx, cursorSc, 2000001);
             txCls.getMethod("show", scClass).invoke(tx, cursorSc);
             txCls.getMethod("apply").invoke(tx);
             cursorLayerShown = true;
-        } catch (Throwable t) { System.out.println("ptr show cursor err " + t); }
+            lastAppliedCursorX = px; lastAppliedCursorY = py; lastAppliedLayerStack = layerStack;
+            return true;
+        } catch (Throwable t) {
+            cursorLayerShown = false;
+            HomeKeyDaemon.noteLayerFailure("drawAndShowCursor", t);
+            return false;
+        }
     }
 
+    private float lastAppliedCursorX = -99999f, lastAppliedCursorY = -99999f;
+    private int lastAppliedLayerStack = Integer.MIN_VALUE;
+
     private void updateCursorPositionOnly(int disp) {
+        if (!cursorLayerShown || cursorSc == null || cursorLayerDisp != disp) return;
+        if (!HomeKeyDaemon.isLayerGraphicsSafe()) return;
+        float px = x - TIP_BX, py = y - TIP_BY;
+        int layerStack = HomeKeyDaemon.getLayerStack(disp);
+        // 幂等保护：位置与 layerStack 都没变就不发事务（把静止时的 60Hz 空转变事务降为 0）
+        if (Math.abs(px - lastAppliedCursorX) < 0.05f && Math.abs(py - lastAppliedCursorY) < 0.05f && layerStack == lastAppliedLayerStack) return;
         try {
-            if (!cursorLayerShown || cursorSc == null || cursorLayerDisp != disp) return;
             Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
             Object tx = txCls.getConstructor().newInstance();
             Class<?> scClass = Class.forName("android.view.SurfaceControl");
-            txCls.getMethod("setLayerStack", scClass, int.class).invoke(tx, cursorSc, HomeKeyDaemon.getLayerStack(disp));
-            txCls.getMethod("setPosition", scClass, float.class, float.class)
-                    .invoke(tx, cursorSc, x - TIP_BX, y - TIP_BY);
+            txCls.getMethod("setLayerStack", scClass, int.class).invoke(tx, cursorSc, layerStack);
+            txCls.getMethod("setPosition", scClass, float.class, float.class).invoke(tx, cursorSc, px, py);
             txCls.getMethod("setLayer", scClass, int.class).invoke(tx, cursorSc, 2000001);
             txCls.getMethod("show", scClass).invoke(tx, cursorSc);
             txCls.getMethod("apply").invoke(tx);
-        } catch (Throwable ignored) { }
+            lastAppliedCursorX = px; lastAppliedCursorY = py; lastAppliedLayerStack = layerStack;
+        } catch (Throwable t) {
+            HomeKeyDaemon.noteLayerFailure("updateCursorPositionOnly", t);
+        }
     }
 
     private void hideCursorLayer() {
-        if (!cursorLayerShown || cursorSc == null) return;
-        try {
-            Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
-            Object tx = txCls.getConstructor().newInstance();
-            txCls.getMethod("hide", Class.forName("android.view.SurfaceControl")).invoke(tx, cursorSc);
-            txCls.getMethod("apply").invoke(tx);
-        } catch (Throwable ignored) { }
+        if (!cursorLayerShown || cursorSc == null) { cursorLayerShown = false; return; }
+        if (HomeKeyDaemon.isLayerGraphicsSafe()) {
+            try {
+                Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+                Object tx = txCls.getConstructor().newInstance();
+                txCls.getMethod("hide", Class.forName("android.view.SurfaceControl")).invoke(tx, cursorSc);
+                txCls.getMethod("apply").invoke(tx);
+            } catch (Throwable t) {
+                HomeKeyDaemon.noteLayerFailure("hideCursorLayer", t);
+            }
+        }
+        // 无论是 SF 死亡期还是正常期，本地都清 shown 状态；若 SF 异常回调已清 cursorSc 也不报错
         cursorLayerShown = false;
     }
 
-    private void drawCursorBitmap(int disp, long now) {
+    private boolean drawCursorBitmap(int disp, long now) {
         float s = cursorScale();
+        Throwable lastErr = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
+                if (!HomeKeyDaemon.isLayerGraphicsSafe()) return false;
                 Canvas c = cursorSurface.lockCanvas(null);
                 if (c == null) { Thread.sleep(20); continue; }
                 c.drawColor(0, PorterDuff.Mode.CLEAR);
@@ -1099,11 +1153,15 @@ final class PointerEngine {
                 }
                 c.restore();
                 cursorSurface.unlockCanvasAndPost(c);
-                return;
+                return true;
             } catch (Throwable t) {
+                lastErr = t;
                 try { Thread.sleep(20); } catch (Throwable ignored) { }
             }
         }
+        if (lastErr != null) HomeKeyDaemon.noteLayerFailure("drawCursorBitmap", lastErr);
+        else HomeKeyDaemon.noteLayerFailure("drawCursorBitmap lockCanvas null x3", new IllegalStateException("lockCanvas null"));
+        return false;
     }
 
     static class ThemePaint {

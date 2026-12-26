@@ -164,6 +164,40 @@ final class ModeController {
         return id;
     }
 
+    // 物理 HDMI/DP 插线状态缓存（2.5s 节流 + 后台 root 读取，App 普通域直接读 /sys/class/drm 会被 SELinux 拒绝）
+    private long lastCableCheckMs = 0L;
+    private volatile boolean cachedCableOk = false, cableChecking = false;
+
+    /** 物理是否插了外接显示线：逻辑外屏在线立即 true；逻辑屏未枚举（如模式状态错位卡住）时用后台 root 查 DP/HDMI status 兜底。 */
+    boolean isCableConnected() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (findExtDisplayId() >= 0) {
+            cachedCableOk = true;
+            lastCableCheckMs = now;
+            return true;
+        }
+        if (now - lastCableCheckMs >= 2500L && !cableChecking) {
+            lastCableCheckMs = now;
+            cableChecking = true;
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        RootExec.Result r = RootExec.run(
+                                "for f in /sys/class/drm/card*-DP-*/status /sys/class/drm/card*-HDMI*/status; do [ -f \"$f\" ] && cat \"$f\"; done 2>/dev/null",
+                                3000);
+                        cachedCableOk = r != null && r.out != null && r.out.contains("connected");
+                    } catch (Throwable ignored) {
+                    } finally {
+                        cableChecking = false;
+                    }
+                }
+            }, "ext-cable-check");
+            t.setDaemon(true);
+            t.start();
+        }
+        return cachedCableOk;
+    }
+
     Display extDisplay() {
         int id = extDisplayId();
         if (id < 0) return null;
@@ -315,7 +349,7 @@ final class ModeController {
             return;
         }
         final int extId = extDisplayId();
-        if (extId < 0) {
+        if (extId < 0 && !isCableConnected()) {
             if (sink != null) sink.toast("请先连接外接显示器");
             notifyAllMain();
             return;
@@ -355,7 +389,7 @@ final class ModeController {
 
                     // 3) 切镜像前用 removeTask 预清外屏非 Home 应用任务，给系统 forceRemoveAllTasks 留空任务树，
                     //    避免它在删嵌套任务树途中级联触发 resumeHomeActivity / onConfigurationChanged。
-                    if (toMirror) preCleanExternalTasksForModeSwitch(extId);
+                    if (toMirror) { if (extId > 0) preCleanExternalTasksForModeSwitch(extId); }
 
                     // 4) 写入 zui_dp_display_pc_mode + projection_mode_last_value（与官方 ProjectionManager 一致）
                     int pcVal = toMirror ? 0 : 1;
@@ -371,7 +405,12 @@ final class ModeController {
                     if (!toMirror && ok) {
                         // 扩展：先撤静默再显式拉起外屏专用桌面 ExtHomeActivity（不 setLaunchBounds，不带 MULTIPLE_TASK）
                         clearQuietFlag();
+                        // 物理已插线但逻辑外屏先前未就绪（或系统建屏较慢）时，最多再等 8s 轮询逻辑屏枚举完成
                         int eidNow = extDisplayId();
+                        for (int i = 0; i < 8 && eidNow <= 0; i++) {
+                            Thread.sleep(1000L);
+                            eidNow = extDisplayId();
+                        }
                         if (eidNow > 0) {
                             RootExec.run("/system/bin/am start --display " + eidNow + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.ExtHomeActivity", 8000);
                         }

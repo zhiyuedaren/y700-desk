@@ -87,8 +87,29 @@ public class HomeKeyDaemon {
     private static Object inputManager;
     private static Method injectMethod, setDisplayMethod;
 
-    // 悬浮图层状态
+    // 悬浮图层状态（所有 badges 及错误熔断计数只在 LAYER_LOCK 下访问）
+    private static final Object LAYER_LOCK = new Object();
     private static final Map<Integer, BadgeLayer> badges = new HashMap<>();
+    private static volatile android.os.IBinder sfBinder = null;
+    private static boolean sfBinderEverBound = false, sfDeathLinked = false;
+    private static long lastSfAcquireAttemptMs = 0L;
+    private static volatile long layersBlockedUntilMs = 0L;
+    private static int layerErrCount = 0;
+    private static long layerErrWindowStartMs = 0L;
+    private static volatile long lastInjectErrLogMs = 0L;
+
+    private static final android.os.IBinder.DeathRecipient SF_DEATH_REC = new android.os.IBinder.DeathRecipient() {
+        @Override public void binderDied() {
+            synchronized (LAYER_LOCK) {
+                sfDeathLinked = false;
+                sfBinder = null;
+                layersBlockedUntilMs = SystemClock.uptimeMillis() + 2600L;
+                invalidateGraphicsLayersLocked("sf_binder_died");
+            }
+            System.out.println("SurfaceFlinger binder died -> drop all cached layer handles locally (no old tx), cooldown 2.6s");
+        }
+    };
+
     private static Object dgmInstance;
     private static volatile android.content.Context sysCtx;
     private static volatile boolean sysCtxErrLogged, sysCtxLoggedOk;
@@ -99,6 +120,8 @@ public class HomeKeyDaemon {
         int displayId;
         boolean shown;
         boolean mouseMode;
+        float lastX = -1f, lastY = -1f;
+        int lastLayerStack = Integer.MIN_VALUE;
     }
 
     public static void main(String[] args) {
@@ -266,6 +289,19 @@ public class HomeKeyDaemon {
                 holder.fd = null;
             }
             synchronized (activeNodes) { activeNodes.remove(path); }
+            if (isRemote) {
+                // 遥控器掉线/节点 ENODEV：取消挂起的长按定时器并复位按下状态，防止掉线后幽灵触发 HOME/菜单/返回注入
+                synchronized (HomeKeyDaemon.class) {
+                    homePressed = false; homeLongFired = false;
+                    if (homeFuture != null) { homeFuture.cancel(false); homeFuture = null; }
+                    menuPressed = false; menuLongFired = false;
+                    if (menuFuture != null) { menuFuture.cancel(false); menuFuture = null; }
+                    remoteActive = false;
+                    cachedAndroidDeviceId = -2;
+                    lastDevCheckMs = 0;
+                }
+                try { tickBadges(); } catch (Throwable ignored) { }
+            }
         }
     }
 
@@ -474,6 +510,7 @@ public class HomeKeyDaemon {
     }
 
     static void injectKeyTo(int targetDisp, int keyCode, long downMs, long eventMs, int action, int repeat) {
+        if (inputManager == null || injectMethod == null) return;
         try {
             int devId = findAndroidRemoteDeviceId();
             int scancode = 0;
@@ -483,13 +520,18 @@ public class HomeKeyDaemon {
             }
             injectMethod.invoke(inputManager, ev, 0);
         } catch (Throwable t) {
-            System.out.println("injectKey err code=" + keyCode + " " + t);
+            long now = SystemClock.uptimeMillis();
+            if (now - lastInjectErrLogMs > 5000L) {
+                lastInjectErrLogMs = now;
+                System.out.println("injectKey err code=" + keyCode + " root=" + rootCause(t));
+            }
         }
     }
 
     private static volatile int cachedAndroidDeviceId = -2, lastDevCheckMs = 0;
 
     private static int findAndroidRemoteDeviceId() {
+        if (inputManager == null) return -1;
         int now = (int) (SystemClock.uptimeMillis() % Integer.MAX_VALUE);
         if (cachedAndroidDeviceId != -2 && Math.abs(now - lastDevCheckMs) < 3000) return cachedAndroidDeviceId;
         lastDevCheckMs = now;
@@ -505,7 +547,7 @@ public class HomeKeyDaemon {
                 }
             }
         } catch (Throwable t) {
-            System.out.println("findRemoteDevId err " + t);
+            System.out.println("findRemoteDevId err root=" + rootCause(t));
         }
         cachedAndroidDeviceId = -1;
         return -1;
@@ -634,7 +676,90 @@ public class HomeKeyDaemon {
         }
     }
 
+    /** 查询/同步当前 SurfaceFlinger Binder，并注册 DeathRecipient（SF 死亡会触发系统软重启但不杀本 root 守护）。 */
+    private static void syncSfBinder() {
+        android.os.IBinder cur = null;
+        try {
+            Class<?> smCls = Class.forName("android.os.ServiceManager");
+            Method m = smCls.getMethod("getService", String.class);
+            cur = (android.os.IBinder) m.invoke(null, "SurfaceFlinger");
+        } catch (Throwable ignored) { }
+        synchronized (LAYER_LOCK) {
+            long now = SystemClock.uptimeMillis();
+            if (cur != null && cur == sfBinder && cur.isBinderAlive() && sfDeathLinked) return;
+            if (cur != sfBinder) {
+                if (sfBinder != null || sfBinderEverBound) {
+                    // binder 更换（SF 已重启）：所有旧图层句柄立刻作废，绝不再发往新 SF
+                    invalidateGraphicsLayersLocked("sf_binder_changed");
+                    layersBlockedUntilMs = Math.max(layersBlockedUntilMs, now + 1500L);
+                }
+                sfBinder = cur;
+            }
+            sfBinderEverBound = true;
+            sfDeathLinked = false;
+            if (cur != null && cur.isBinderAlive()) {
+                try {
+                    cur.linkToDeath(SF_DEATH_REC, 0);
+                    sfDeathLinked = true;
+                } catch (Throwable t) {
+                    sfBinder = null;
+                }
+            }
+            if (cur != null && now - lastSfAcquireAttemptMs > 1000L) lastSfAcquireAttemptMs = now;
+        }
+    }
+
+    /** 快速无锁检查（可被 PointerEngine 高频调用）：模式静默期/SF 冷却期/无活 Binder 时一律不允许触碰图层。 */
+    static boolean isLayerGraphicsSafe() {
+        if (ModeController.isSystemQuiet()) return false;
+        long now = SystemClock.uptimeMillis();
+        if (now < layersBlockedUntilMs) return false;
+        android.os.IBinder b = sfBinder;
+        return b != null && b.isBinderAlive();
+    }
+
+    /** 图层绘制或事务失败时调用：短暂错误累计 3 次（或出现 DeadObject/RemoteException）立即熔断 8 秒并清空句柄缓存。 */
+    static void noteLayerFailure(String where, Throwable t) {
+        boolean fatal = false;
+        Throwable walk = t;
+        String leaf = rootCause(t).toString();
+        while (walk != null) {
+            String cn = walk.getClass().getName();
+            if (cn.contains("DeadObjectException") || cn.contains("RemoteException") || cn.contains("OutOfResourcesException")) { fatal = true; break; }
+            walk = walk.getCause();
+        }
+        synchronized (LAYER_LOCK) {
+            long now = SystemClock.uptimeMillis();
+            if (now - layerErrWindowStartMs > 5000L) { layerErrWindowStartMs = now; layerErrCount = 0; }
+            layerErrCount++;
+            if (fatal || layerErrCount >= 3) {
+                layersBlockedUntilMs = now + 8000L;
+                layerErrCount = 0;
+                layerErrWindowStartMs = now + 8000L;
+                invalidateGraphicsLayersLocked("circuit_breaker:" + where);
+                System.out.println("layer circuit breaker OPEN 8s reason=" + where + " err=" + leaf);
+            } else {
+                System.out.println("layer err (" + layerErrCount + ") at " + where + ": " + leaf);
+            }
+        }
+    }
+
+    /** 仅在本地释放图层缓存（绝不对旧 SurfaceControl 调用 Transaction.apply/hide，保护新起的 SF）。调用方需持 LAYER_LOCK。 */
+    private static void invalidateGraphicsLayersLocked(String reason) {
+        for (BadgeLayer b : badges.values()) {
+            b.shown = false;
+            b.surfaceControl = null;
+            if (b.surface != null) {
+                try { b.surface.release(); } catch (Throwable ignored) { }
+                b.surface = null;
+            }
+        }
+        badges.clear();
+        try { PointerEngine.onSfLayerHandlesInvalidatedExternal(reason); } catch (Throwable ignored) { }
+    }
+
     private static void tickBadges() {
+        syncSfBinder();
         ensureSysCtx();
         if (sysCtx == null) return;
         int extId = findExternalDisplayId();
@@ -648,30 +773,40 @@ public class HomeKeyDaemon {
             }
         }
 
-        // 汇总当前应存在的 display（内置 0 + 外接屏）
         Set<Integer> aliveDisps = new HashSet<>();
         aliveDisps.add(0);
         if (extId > 0) aliveDisps.add(extId);
-        synchronized (badges) {
-            // 移除已拔掉的 display 图层
+        boolean layerOk = isLayerGraphicsSafe();
+        synchronized (LAYER_LOCK) {
+            // 移除已拔掉的 display 图层；SF 不安全时直接本地丢弃句柄不发事务
             java.util.Iterator<Map.Entry<Integer, BadgeLayer>> it = badges.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<Integer, BadgeLayer> e = it.next();
                 if (!aliveDisps.contains(e.getKey())) {
-                    try { hideBadge(e.getValue()); } catch (Throwable ignored) { }
+                    if (layerOk) { try { hideBadge(e.getValue()); } catch (Throwable ignored) { } }
                     try { if (e.getValue().surface != null) e.getValue().surface.release(); } catch (Throwable ignored) { }
+                    e.getValue().surfaceControl = null;
                     it.remove();
                 }
             }
             for (Integer dId : aliveDisps) {
+                boolean wantThis = showBadge && dId == targetDisp;
                 try {
                     BadgeLayer b = badges.get(dId);
+                    // 仅在需要显示时才创建图层（纯触屏模式零 SurfaceControl、零 SF 事务）
+                    if (!wantThis) {
+                        if (b != null) {
+                            if (layerOk) hideBadge(b);
+                            else { badges.remove(dId); if (b.surface != null) b.surface.release(); b.surfaceControl = null; }
+                        }
+                        continue;
+                    }
+                    if (!layerOk) continue;
                     if (b == null) { b = createBadge(dId); badges.put(dId, b); }
-                    boolean wantMouse = showBadge && dId == targetDisp && PointerEngine.isPointerModeOnDisp(dId);
-                    if (showBadge && dId == targetDisp) showBadge(b, dId, wantMouse);
-                    else hideBadge(b);
+                    boolean wantMouse = PointerEngine.isPointerModeOnDisp(dId);
+                    showBadge(b, dId, wantMouse);
                 } catch (Throwable t) {
-                    System.out.println("badge render err disp=" + dId + " " + t);
+                    noteLayerFailure("badge tick disp=" + dId, t);
                 }
             }
         }
@@ -691,18 +826,17 @@ public class HomeKeyDaemon {
         Surface s = scC.newInstance(sc);
         BadgeLayer b = new BadgeLayer();
         b.surfaceControl = sc; b.surface = s; b.displayId = displayId;
-
-        // 先画好一帧（默认原生遥控图标；展示时若处于鼠标模式会立即切鼠标组合图标）
-        drawBadgeBitmap(s, false);
         b.mouseMode = false;
         return b;
     }
 
-    private static void drawBadgeBitmap(Surface s, boolean mouseMode) {
+    private static boolean drawBadgeBitmap(Surface s, boolean mouseMode) {
+        Throwable lastErr = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
+                if (!isLayerGraphicsSafe()) return false;
                 Canvas c = s.lockCanvas(null);
-                if (c == null) { Thread.sleep(80); continue; }
+                if (c == null) { Thread.sleep(40); continue; }
                 c.drawColor(0, PorterDuff.Mode.CLEAR);
                 float cx = BADGE_PX / 2f, cy = BADGE_PX / 2f;
                 float k = BADGE_PX / 108f;
@@ -757,39 +891,56 @@ public class HomeKeyDaemon {
                     c.drawPath(ap, p);
                 }
                 s.unlockCanvasAndPost(c);
-                return;
+                return true;
             } catch (Throwable t) {
-                try { Thread.sleep(80); } catch (Throwable ignored) { }
+                lastErr = t;
+                try { Thread.sleep(40); } catch (Throwable ignored) { }
             }
         }
+        if (lastErr != null) noteLayerFailure("drawBadgeBitmap", lastErr);
+        else noteLayerFailure("drawBadgeBitmap lockCanvas null x3", new IllegalStateException("lockCanvas null"));
+        return false;
     }
 
     private static void showBadge(BadgeLayer b, int displayId, boolean mouseMode) throws Exception {
+        if (b.surfaceControl == null || b.surface == null || !isLayerGraphicsSafe()) return;
         if (!b.shown || b.mouseMode != mouseMode) {
-            drawBadgeBitmap(b.surface, mouseMode);
+            if (!drawBadgeBitmap(b.surface, mouseMode)) return;
             b.mouseMode = mouseMode;
         }
+        int layerStack = getLayerStack(displayId);
+        int dispW = getLogicalWidth(displayId);
+        float posX = (float) (dispW - BADGE_PX - 56), posY = 96f;
+        // 幂等保护：图层已显示且位置/layerStack/模式都没变时，绝不再向 SF 发多余事务
+        if (b.shown && b.lastLayerStack == layerStack && b.lastX == posX && b.lastY == posY) return;
+
         Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
         Object tx = txCls.getConstructor().newInstance();
         Class<?> scClass = Class.forName("android.view.SurfaceControl");
-        int layerStack = getLayerStack(displayId);
-        int dispW = getLogicalWidth(displayId);
         txCls.getMethod("setLayerStack", scClass, int.class).invoke(tx, b.surfaceControl, layerStack);
-        txCls.getMethod("setPosition", scClass, float.class, float.class)
-                .invoke(tx, b.surfaceControl, (float) (dispW - BADGE_PX - 56), 96f);
+        txCls.getMethod("setPosition", scClass, float.class, float.class).invoke(tx, b.surfaceControl, posX, posY);
         txCls.getMethod("setLayer", scClass, int.class).invoke(tx, b.surfaceControl, 2000000);
         txCls.getMethod("show", scClass).invoke(tx, b.surfaceControl);
         txCls.getMethod("apply").invoke(tx);
         b.shown = true;
+        b.lastLayerStack = layerStack;
+        b.lastX = posX;
+        b.lastY = posY;
     }
 
-    private static void hideBadge(BadgeLayer b) throws Exception {
+    private static void hideBadge(BadgeLayer b) {
         if (!b.shown) return;
-        Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
-        Object tx = txCls.getConstructor().newInstance();
-        txCls.getMethod("hide", Class.forName("android.view.SurfaceControl")).invoke(tx, b.surfaceControl);
-        txCls.getMethod("apply").invoke(tx);
-        b.shown = false;
+        if (!isLayerGraphicsSafe() || b.surfaceControl == null) { b.shown = false; return; }
+        try {
+            Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
+            Object tx = txCls.getConstructor().newInstance();
+            txCls.getMethod("hide", Class.forName("android.view.SurfaceControl")).invoke(tx, b.surfaceControl);
+            txCls.getMethod("apply").invoke(tx);
+            b.shown = false;
+        } catch (Throwable t) {
+            b.shown = false;
+            noteLayerFailure("hideBadge", t);
+        }
     }
 
     static int getLayerStack(int displayId) {

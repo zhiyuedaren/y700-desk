@@ -14,7 +14,7 @@
 
 | | `y700-extend-cast`（老项目 / 产研底座） | `y700-desk`（本仓库 / 后续桌面主线） |
 |---|---|---|
-| **核心定位** | 投送技术验证与底层能力底座：虚拟屏镜像、物理屏直出、抓帧回显、跨屏触摸注入、ZUI 系统调研 | 替代默认桌面的独立桌面 App：简单桌面起步 → 接管外接屏桌面 → 外屏直出与平板触控联动 |
+| **核心定位** | 投送技术验证与底层能力底座：虚拟屏镜像、物理屏直出、抓帧回显、跨屏触摸注入、ZUI 系统调研（**现已仅作只读源码参考，不再在平板运行**） | 替代默认桌面的独立桌面 App：简单桌面起步 → 接管外接屏桌面 → 外屏直出与平板触控联动 |
 | **包名** | `com.y700.probe` | `com.y700.desk`（计划） |
 | **本地目录** | `D:\WORK\Y700\module\y700-extend-cast`（相对本仓库 `../y700-extend-cast`） | `D:\WORK\Y700\module\y700-desk`（本仓库根目录） |
 | **远程仓库** | https://github.com/zhiyuedaren/y700-extend-cast （SSH：`git@github.com:zhiyuedaren/y700-extend-cast.git`） | https://github.com/zhiyuedaren/y700-desk （SSH：`git@github.com:zhiyuedaren/y700-desk.git`） |
@@ -71,6 +71,8 @@ y700-desk/
 - 实拍归档：`ui/33_home_power_bypass_status.png`、`ui/34_taskbar_power_bypass.png`、`ui/35_small_monitor_mute.png`、`ui/36_settings_bypass_row.png`。
 
 ## 3. 与老项目快速直达链接
+
+> **2026-12-26 状态更新**：老投送 `com.y700.probe`（含 KSU 模块 `y700ext`、常驻 `Injector` 与 `service.sh` 循环）已从平板**彻底卸载清理**，不再与新桌面共存，防止旧守护抓遥控器节点、热插注入唤醒键及音效循环干扰本桌面。电脑本地 `../y700-extend-cast` 仓库仅保留作只读源码与调研参考；平板端只运行 `com.y700.desk` 自己的 `HomeKeyDaemon` 与 `MonitorDaemon`（跨 SF 重启图层安全与熔断规则见 `AGENTS.md` §4.5 第 21 条）。
 
 - 老仓库主页：https://github.com/zhiyuedaren/y700-extend-cast
 - 老仓库总交接说明：[README-交接.md](https://github.com/zhiyuedaren/y700-extend-cast/blob/42b639870ccd9ae21a6e4fea302156ada256db04/README-%E4%BA%A4%E6%8E%A5.md)（本地：`../y700-extend-cast/README-交接.md`）
