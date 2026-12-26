@@ -97,3 +97,17 @@
 - `ui/29_pointer_real_ext_hz.png`：外屏网易爆米花滚动锁横向滑电影行实拍
 - `ui/30_pointer_help_dark.png`：桌面设置 → 帮助 页面深色实拍
 - 设计稿 `ui/pointer.html` 对应板 21~26；本轮手柄模拟鼠标按用户要求暂不实现（手柄仍走原生方向/OK 导航）。
+
+
+### 6.5 v0.1.1 迭代：右上角遥控+鼠标组合图标与首页提示文案优化（2026-12-26 已上线）
+- **右上角悬浮角标分形态**（`HomeKeyDaemon` `SurfaceControl` 纯几何绘制，`BadgeLayer.mouseMode` 缓存只在形态切换时重绘位图，250ms `tickBadges` 按当前角标所在 `targetDisp` 调 `PointerEngine.isPointerModeOnDisp(dId)` 判定）：
+  - 原生遥控模式：**完全保持原白线遥控器图标不变**。
+  - 鼠标模式（目标屏前台包在 `pointer_apps.txt` 中，不受 5 秒光标空闲隐藏影响）：同为 `#2B6BFF` 蓝圆底，内部改为**左后微倾 -12° 的白色实心小遥控器（蓝色 OK 环+圆点与两条菜单横线）+ 右前叠放的白色鼠标箭头（`#2B6BFF` 粗描边隔离）**。全部 Path/几何图形绘制，无 `drawText`/字体。
+  - 实拍对比图：`ui/31_pointer_badge_compare.png`。
+- **首页/鼠标情境提示文案优化**（`DeskView`）：
+  - 首页原生遥控提示条末尾新增 `PLAIN` **「长按返回 切换鼠标模式」**（外屏原生条保持用户既定三项不动）。
+  - 鼠标普通态：`[● 模拟鼠标] 方向 移动光标  [OK] 点击  长按OK 拖动  [≡] 滚动锁定  [←] 返回  长按返回 切换鼠标模式`。
+  - 滚动锁态：`[● 滚动锁定] 上下 滚页面  左右 滑当前行  [≡] 解锁  [←] 退出锁定  长按返回 切换鼠标模式`。
+  - 拖动锁态：`[● 拖动锁定] 方向 拖动  [OK] 放下  原地放下=菜单  [←] 取消拖动  长按返回 切换鼠标模式`。
+  - 顺手修复 `drawPointerBottomHint` 原先把 `tracker.activeType == REMOTE` 当 `external` 参数传入导致平板遥控态提示条字号放大到 18px 的问题，现按 `isExternal` 取尺寸（平板 `ts=14`、外屏 `ts=18`）。四态底栏对比图：`ui/32_pointer_bars_v2.png`。
+- **前台包记忆准确性修复**：`doTogglePointerMode()` 原调用的 `pollForeground()` 带 400ms 节流，长按 0.6s 定时器触发时会被节流跳过而读到旧包名（曾把桌面长按记忆误写到 `mark.via`）。已改为 `pollForeground(true)` 强制绕过缓存实时解析，且同一 Display 下只取第一条（最顶部）`topResumedActivity`，`pointerPkgs` 改用 `ConcurrentHashMap.newKeySet()` 保证后台解析线程与 `tickBadges` 读取并发安全。

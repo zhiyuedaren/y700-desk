@@ -3,6 +3,7 @@ package com.y700.desk;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
@@ -97,6 +98,7 @@ public class HomeKeyDaemon {
         Surface surface;
         int displayId;
         boolean shown;
+        boolean mouseMode;
     }
 
     public static void main(String[] args) {
@@ -664,7 +666,8 @@ public class HomeKeyDaemon {
                 try {
                     BadgeLayer b = badges.get(dId);
                     if (b == null) { b = createBadge(dId); badges.put(dId, b); }
-                    if (showBadge && dId == targetDisp) showBadge(b, dId);
+                    boolean wantMouse = showBadge && dId == targetDisp && PointerEngine.isPointerModeOnDisp(dId);
+                    if (showBadge && dId == targetDisp) showBadge(b, dId, wantMouse);
                     else hideBadge(b);
                 } catch (Throwable t) {
                     System.out.println("badge render err disp=" + dId + " " + t);
@@ -688,12 +691,13 @@ public class HomeKeyDaemon {
         BadgeLayer b = new BadgeLayer();
         b.surfaceControl = sc; b.surface = s; b.displayId = displayId;
 
-        // 先画好一帧（透明底 + 纯色蓝圆 + 白线遥控器图标）
-        drawBadgeBitmap(s);
+        // 先画好一帧（默认原生遥控图标；展示时若处于鼠标模式会立即切鼠标组合图标）
+        drawBadgeBitmap(s, false);
+        b.mouseMode = false;
         return b;
     }
 
-    private static void drawBadgeBitmap(Surface s) {
+    private static void drawBadgeBitmap(Surface s, boolean mouseMode) {
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
                 Canvas c = s.lockCanvas(null);
@@ -705,14 +709,52 @@ public class HomeKeyDaemon {
                 p.setColor(0xFF2B6BFF);
                 c.drawCircle(cx, cy, 52f * k, p);
 
-                p.setColor(Color.WHITE);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(5f * k);
-                c.drawRoundRect(new RectF(34f * k, 20f * k, 74f * k, 88f * k), 10f * k, 10f * k, p);
-                c.drawCircle(cx, 45f * k, 13f * k, p);
-                p.setStyle(Paint.Style.FILL);
-                c.drawCircle(cx, 45f * k, 5f * k, p);
-                c.drawRoundRect(new RectF(44f * k, 70f * k, 64f * k, 75f * k), 2f * k, 2f * k, p);
+                if (!mouseMode) {
+                    // 原生遥控模式：保持既有白线遥控器图标不变
+                    p.setColor(Color.WHITE);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(5f * k);
+                    c.drawRoundRect(new RectF(34f * k, 20f * k, 74f * k, 88f * k), 10f * k, 10f * k, p);
+                    c.drawCircle(cx, 45f * k, 13f * k, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx, 45f * k, 5f * k, p);
+                    c.drawRoundRect(new RectF(44f * k, 70f * k, 64f * k, 75f * k), 2f * k, 2f * k, p);
+                } else {
+                    // 鼠标模式：左后白色小遥控器（微倾，蓝色 OK 环+菜单线） + 右前白色鼠标箭头（蓝边隔离）
+                    int blue = 0xFF2B6BFF;
+                    c.save();
+                    c.rotate(-12f, 42f * k, 54f * k);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(Color.WHITE);
+                    c.drawRoundRect(new RectF(29f * k, 28f * k, 55f * k, 80f * k), 7.5f * k, 7.5f * k, p);
+                    p.setColor(blue);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(2.6f * k);
+                    c.drawCircle(42f * k, 44f * k, 6.5f * k, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(42f * k, 44f * k, 1.8f * k, p);
+                    c.drawRoundRect(new RectF(37f * k, 58f * k, 47f * k, 61f * k), 1.5f * k, 1.5f * k, p);
+                    c.drawRoundRect(new RectF(37f * k, 65f * k, 47f * k, 68f * k), 1.5f * k, 1.5f * k, p);
+                    c.restore();
+
+                    float[][] pts = {
+                        {57f, 49f}, {57f, 81f}, {65f, 73.5f}, {71.5f, 87f},
+                        {79f, 83.5f}, {72.5f, 70f}, {84f, 70f}
+                    };
+                    Path ap = new Path();
+                    ap.moveTo(pts[0][0] * k, pts[0][1] * k);
+                    for (int i = 1; i < pts.length; i++) ap.lineTo(pts[i][0] * k, pts[i][1] * k);
+                    ap.close();
+                    p.setColor(blue);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(6.5f * k);
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    c.drawPath(ap, p);
+                    p.setColor(Color.WHITE);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawPath(ap, p);
+                }
                 s.unlockCanvasAndPost(c);
                 return;
             } catch (Throwable t) {
@@ -721,7 +763,11 @@ public class HomeKeyDaemon {
         }
     }
 
-    private static void showBadge(BadgeLayer b, int displayId) throws Exception {
+    private static void showBadge(BadgeLayer b, int displayId, boolean mouseMode) throws Exception {
+        if (!b.shown || b.mouseMode != mouseMode) {
+            drawBadgeBitmap(b.surface, mouseMode);
+            b.mouseMode = mouseMode;
+        }
         Class<?> txCls = Class.forName("android.view.SurfaceControl$Transaction");
         Object tx = txCls.getConstructor().newInstance();
         Class<?> scClass = Class.forName("android.view.SurfaceControl");

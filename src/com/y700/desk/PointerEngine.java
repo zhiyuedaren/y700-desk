@@ -82,6 +82,14 @@ final class PointerEngine {
     }
 
     // ==================== 快速同步查询（供 HomeKeyDaemon 按键入口调用） ====================
+    /** 右上角角标用：指定逻辑屏当前前台包是否已开启模拟鼠标（与光标瞬时显隐无关）。 */
+    static boolean isPointerModeOnDisp(int disp) {
+        try {
+            PointerEngine e = sInst;
+            return e != null && disp >= 0 && e.isPointerOnDisp(disp);
+        } catch (Throwable t) { return false; }
+    }
+
     static boolean isPointerTarget() {
         try {
             PointerEngine e = get();
@@ -109,7 +117,7 @@ final class PointerEngine {
     });
     private void submit(Runnable r) { try { ptr.execute(r); } catch (Throwable ignored) { } }
 
-    private final Set<String> pointerPkgs = new HashSet<>();
+    private final Set<String> pointerPkgs = ConcurrentHashMap.newKeySet();
     private final Map<Integer, String> topPkgs = new ConcurrentHashMap<>();
     private volatile long lastFgPollMs = 0L;
 
@@ -265,7 +273,7 @@ final class PointerEngine {
 
     private void doTogglePointerMode() {
         int disp = HomeKeyDaemon.resolveKeyTargetDisplayId();
-        pollForeground();
+        pollForeground(true);
         String pkg = topPkgs.get(disp);
         if (pkg == null || pkg.isEmpty()) {
             System.out.println("ptr toggle ignore: foreground pkg unknown on disp=" + disp);
@@ -297,9 +305,11 @@ final class PointerEngine {
 
     // ==================== 前台包与几何信息 ====================
 
-    private void pollForeground() {
+    private void pollForeground() { pollForeground(false); }
+
+    private void pollForeground(boolean force) {
         long now = SystemClock.uptimeMillis();
-        if (now - lastFgPollMs < 400L) return;
+        if (!force && now - lastFgPollMs < 400L) return;
         lastFgPollMs = now;
         Process p = null;
         Map<Integer, String> out = new HashMap<>();
@@ -311,7 +321,7 @@ final class PointerEngine {
             while ((line = br.readLine()) != null) {
                 Matcher dm = DISP_HDR_RE.matcher(line.trim());
                 if (dm.find()) { curDisp = Integer.parseInt(dm.group(1)); continue; }
-                if (curDisp >= 0 && line.contains("topResumedActivity=ActivityRecord{")) {
+                if (curDisp >= 0 && !out.containsKey(curDisp) && line.contains("topResumedActivity=ActivityRecord{")) {
                     Matcher pm = TOP_PKG_RE.matcher(line);
                     if (pm.find()) out.put(curDisp, pm.group(1));
                 }

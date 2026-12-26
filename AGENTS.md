@@ -153,6 +153,8 @@
     - **手感与横滑参数**：普通态方向键 `value=1` **立即走一步**，满 220ms 后每 55ms 加速步（否则 30ms 短点按会被 52ms 节流吃掉）；滚轮负 `AXIS_VSCROLL` 为向下（`SCROLL_START=0.022` 等老参数在 Via 与网易爆米花实测方向正确）；滚动锁左右横滑用**独立 `hzDisp` 触点**从光标当前 `(x,y)` 分段滑（只滚当前卡片行、光标不动），不要与拖动锁 `touchDisp` 共用坐标。
     - **光标绘制硬约束**：沿用守护 `SurfaceControl` 纯几何图层画在目标屏 `layerStack`（**禁 `drawText` / Typeface、禁 `lockHardwareCanvas` 画 App Surface**）；三态颜色蓝 `#2B6BFF` / 青绿 `#0D9488` / 琥珀橙 `#F59E0B` + 小圆牌图标（全 Path 绘制）。5 秒空闲只藏光标不改模式，手指物理触屏（`event5` `BTN_TOUCH`）同时藏光标与鼠标提示条，下一遥控键原位恢复。
     - **桌面侧互斥与测试坑**：`InputTracker.noteMotion` 必须忽略 `deviceId==-1` 或虚拟触摸，否则鼠标拖拽/横滑会把自家桌面切进 `touchMode` 收掉提示条；鼠标态 `DeskView.shouldDrawFocus()` 为 false（不画 D-pad 蓝焦点框）。设置弹窗索引 8 为「帮助」行（key `m:8`、action `set:help`），`POP_HELP=5` 帮助页底部按钮 `m:0`/`m:1`（遥控 `!touchMode` 下画外圈焦点环，触屏隐藏），`backFromHelp` 回设置并聚焦 `m:8`。用 `input -d 0 keyevent` 测弹窗前确认 `control_ext=false`，否则虚拟键会被 `MainActivity.dispatchToControlledTarget` 路由到外屏实例；模拟真实遥控键用 root `sendevent` 写已 grab 的 `event10`（用法见 `HomeKeyDaemon` 日志 `/data/local/tmp/y700_desk_homekey.log` 中 `ptr ...` 关键字）。
+    - **右上角角标双形态（v0.1.1）**：`HomeKeyDaemon.tickBadges` 按角标所在目标屏 `PointerEngine.isPointerModeOnDisp(dId)`（前台包在 `pointer_apps.txt` 即算鼠标模式，与光标空闲隐藏无关）切换图层内容：`BadgeLayer.mouseMode` 变化或重新显示时才重绘 `drawBadgeBitmap(s, mouseMode)`；原生模式保持原白线遥控器图标不动，鼠标模式画「白实心小遥控（-12°）+ 白箭头蓝描边叠放」组合几何图标。`pointerPkgs` 已改 `ConcurrentHashMap.newKeySet()` 供 `tickBadges` 并发读。
+    - **长按切模式防读旧包名**：`doTogglePointerMode()` 必须调 `pollForeground(true)` 强制绕过 400ms 节流同步刷新 `topPkgs`（普通轮询 `pollForeground(false)` 仍可节流），且每 Display 只取**第一条** `topResumedActivity`（`dumpsys` 按 top to bottom 输出，后面 RootTask 的非顶行不能覆盖）。
     - **本期边界**：手柄模拟鼠标用户明确留到后期（手柄当前仍原生焦点/OK）；语音键不占用，留给后续开发。
 
 ## 5. 进度汇报与 Git 纪律

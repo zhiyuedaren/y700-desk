@@ -1040,6 +1040,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 items.add(new HItem("RMENU", "桌面菜单"));
                 items.add(new HItem("RBACK", "返回"));
             }
+            items.add(new HItem("PLAIN", "长按返回 切换鼠标模式"));
         }
         drawHintItems(c, items, cx, yCenter, false);
     }
@@ -1832,25 +1833,28 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         int subMode = PointerUiState.sub;
         if (subMode == 1) {
             items.add(new HItem("OWN", "滚动锁定"));
-            items.add(new HItem("PLAIN", "上下 飞滚列表"));
-            items.add(new HItem("PLAIN", "左右 横滑卡片"));
+            items.add(new HItem("PLAIN", "上下 滚页面"));
+            items.add(new HItem("PLAIN", "左右 滑当前行"));
             items.add(new HItem("RMENU", "解锁"));
-            items.add(new HItem("RBACK", "长按切原生"));
+            items.add(new HItem("RBACK", "退出锁定"));
+            items.add(new HItem("PLAIN", "长按返回 切换鼠标模式"));
         } else if (subMode == 2) {
             items.add(new HItem("OWN", "拖动锁定"));
             items.add(new HItem("PLAIN", "方向 拖动"));
-            items.add(new HItem("PLAIN", "OK 放下"));
+            items.add(new HItem("OK", "放下"));
             items.add(new HItem("PLAIN", "原地放下=菜单"));
-            items.add(new HItem("RBACK", "取消"));
+            items.add(new HItem("RBACK", "取消拖动"));
+            items.add(new HItem("PLAIN", "长按返回 切换鼠标模式"));
         } else {
             items.add(new HItem("OWN", "模拟鼠标"));
             items.add(new HItem("PLAIN", "方向 移动光标"));
-            items.add(new HItem("PLAIN", "OK 点击"));
-            items.add(new HItem("PLAIN", "长按OK 拖动/菜单"));
-            items.add(new HItem("RMENU", "滚动锁"));
-            items.add(new HItem("RBACK", "长按切原生"));
+            items.add(new HItem("OK", "点击"));
+            items.add(new HItem("PLAIN", "长按OK 拖动"));
+            items.add(new HItem("RMENU", "滚动锁定"));
+            items.add(new HItem("RBACK", "返回"));
+            items.add(new HItem("PLAIN", "长按返回 切换鼠标模式"));
         }
-        drawHintItems(c, items, cx, yCenter, tracker.activeType == InputTracker.REMOTE);
+        drawHintItems(c, items, cx, yCenter, isExternal);
     }
 
     private void openHelp() {
