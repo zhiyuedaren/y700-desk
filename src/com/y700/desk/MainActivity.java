@@ -193,6 +193,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        HomeKeyMonitor.ensureStartedAsync(this);
         displayId = currentDisplayId();
         DeskBus.register(displayId, this);
         view.setExternalMode(displayId != Display.DEFAULT_DISPLAY);

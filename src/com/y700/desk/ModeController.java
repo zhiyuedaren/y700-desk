@@ -185,7 +185,13 @@ final class ModeController {
                         RootExec.Result r = RootExec.run(
                                 "for f in /sys/class/drm/card*-DP-*/status /sys/class/drm/card*-HDMI*/status; do [ -f \"$f\" ] && cat \"$f\"; done 2>/dev/null",
                                 3000);
-                        cachedCableOk = r != null && r.out != null && r.out.contains("connected");
+                        boolean physConnected = false;
+                        if (r != null && r.out != null) {
+                            for (String line : r.out.split("\\n")) {
+                                if ("connected".equals(line.trim())) { physConnected = true; break; }
+                            }
+                        }
+                        cachedCableOk = physConnected;
                     } catch (Throwable ignored) {
                     } finally {
                         cableChecking = false;
