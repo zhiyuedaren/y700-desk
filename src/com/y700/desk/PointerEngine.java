@@ -363,6 +363,7 @@ final class PointerEngine {
     private void pollForeground() { pollForeground(false); }
 
     private void pollForeground(boolean force) {
+        if (ModeController.isSystemQuiet()) return; // 模式切换静默期：禁止并发 dumpsys activity 争抢 WMS 锁
         long now = SystemClock.uptimeMillis();
         if (!force && now - lastFgPollMs < 400L) return;
         lastFgPollMs = now;
@@ -886,6 +887,7 @@ final class PointerEngine {
     // ==================== 注入实现 ====================
 
     private boolean injectMouse(int disp, long downTime, long eventTime, int action, int buttonState, float px, float py, float vScroll, int mode) {
+        if (ModeController.isSystemQuiet()) return false;
         if (injectMethod == null || im == null || setDisplayMethod == null) return false;
         try {
             MotionEvent.PointerProperties pp = new MotionEvent.PointerProperties();
@@ -907,6 +909,7 @@ final class PointerEngine {
     }
 
     private boolean injectTouch(int disp, int action, long downTime, long eventTime, float px, float py, int mode) {
+        if (ModeController.isSystemQuiet()) return false;
         if (injectMethod == null || im == null || setDisplayMethod == null) return false;
         try {
             long now = SystemClock.uptimeMillis();

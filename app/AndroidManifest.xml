@@ -42,7 +42,19 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter android:priority="2">
+        </activity>
+
+        <activity
+            android:name=".ExtHomeActivity"
+            android:label="Y700 Desk"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.y700.desk.ext"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|density|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:windowSoftInputMode="adjustNothing|stateAlwaysHidden">
+            <intent-filter android:priority="10">
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.SECONDARY_HOME" />
                 <category android:name="android.intent.category.DEFAULT" />

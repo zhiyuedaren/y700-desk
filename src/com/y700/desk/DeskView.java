@@ -401,7 +401,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
     private void drawStatusRow(Canvas c, float dw) {
         c.drawText("Y700 Desk", 48, 35, Theme.text(19f, th.textMain, true));
         int st = mc.state();
-        String modeLabel = st == ModeController.ST_EXTEND ? "扩展模式" : st == ModeController.ST_MIRROR ? "镜像模式" : "日用模式";
+        String modeLabel = st == ModeController.ST_EXTEND ? "扩展模式" : st == ModeController.ST_MIRROR ? "镜像模式" : "未接外屏";
         float chipW = modeLabel.length() * 14f + 36f;
         rr(c, 166, 16, chipW, 26, 13, Theme.paint(th.blueSoft));
         c.drawCircle(179, 29, 3.2f, Theme.paint(th.blue));
@@ -1076,7 +1076,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         }
         boolean gp = tracker.activeType == InputTracker.GAMEPAD;
         List<HItem> items = new ArrayList<>();
-        boolean extState2 = mc.extDisplayId() >= 0 && Store.outputState(host) == ModeController.ST_EXTEND;
+        boolean extState2 = mc.extDisplayId() >= 0 && mc.state() == ModeController.ST_EXTEND;
         if (extState2) items.add(new HItem("OWN", "当前操控：平板桌面"));
         if (gp) {
             items.add(new HItem("A", "打开"));
@@ -1274,85 +1274,131 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private Canvas cHelper;
 
+    private final Runnable modePopupTick = new Runnable() {
+        @Override public void run() {
+            if (popup == POP_MODE) {
+                invalidate();
+                h.removeCallbacks(this);
+                h.postDelayed(this, (mc.isSwitchingMode() || mc.isSwitchingAudio()) ? 400L : 1200L);
+            }
+        }
+    };
+
     private void drawModePopup(Canvas c, List<Hit> hits) {
-        float w = Math.min(1120f, designW() - 48f), h = Math.min(716f, designH() - 48f);
-        float top = drawModalFrame(c, "输出模式与显示参数", "外接屏：" + mc.extSummary(), w, h);
-        float x = modalCard.left + 40, R = modalCard.right;
+        float w = Math.min(1080f, designW() - 48f), mh = Math.min(656f, designH() - 48f);
         boolean extOk = mc.extDisplayId() >= 0;
+        int realSt = mc.state();
+        boolean switching = mc.isSwitchingMode();
+        boolean audioSw = mc.isSwitchingAudio();
+        String sub = extOk
+                ? ("已连接 · 当前为" + (realSt == ModeController.ST_EXTEND ? "扩展模式" : "镜像模式") + " · " + mc.extSummary())
+                : "未连接外接显示器 · 插上 USB-C / HDMI 线后可切换模式与声音";
+        drawModalFrame(c, "外接显示器", sub, w, mh);
+        float yTop = modalCard.top;
+        float x = modalCard.left + 32, R = modalCard.right - 32;
+        float bw = R - x;
         boolean smallOn = host.isSmallMonitorOpen();
 
-        // 新增：外屏画面回显入口卡（蓝色清透大卡 + 小窗预览 / 全屏预览）
-        float blockTop = modalCard.top + 112f, blockH = h < 660f ? 152f : 170f;
-        float bw = w - 80;
+        // 1) 外屏画面回显入口卡（小窗预览 / 全屏预览）
+        float blockTop = yTop + 110f, blockH = 158f;
         rr(c, x, blockTop, bw, blockH, 24, Theme.paint(th.blueSoft));
         rr(c, x, blockTop, bw, blockH, 24, Theme.stroke(withAlpha(th.blue, extOk ? 0x4D : 0x22), 1.5f));
 
-        float iconS = 74f, icX = x + 26, icY = blockTop + (blockH - iconS) * 0.5f;
+        float iconS = 72f, icX = x + 24, icY = blockTop + (blockH - iconS) * 0.5f;
         rr(c, icX, icY, iconS, iconS, 20, Theme.paint(extOk ? th.blue : th.textFaint));
-        Theme.drawIcon(c, "monitor", icX + iconS * 0.5f, icY + iconS * 0.5f, 38, Color.WHITE);
+        Theme.drawIcon(c, "monitor", icX + iconS * 0.5f, icY + iconS * 0.5f, 36, Color.WHITE);
 
         float tx = icX + iconS + 20;
-        c.drawText("外屏画面回显（平板监视器）", tx, blockTop + 50, Theme.text(21f, th.textMain, true));
-        c.drawText("物理外屏直抓回显 · 不做虚拟屏二次合成 · 不中断外屏当前 App", tx, blockTop + 78, Theme.text(13.5f, th.textSub, false));
-        c.drawText("小窗只看可拖动 · 全屏铺满可触屏操控外屏", tx, blockTop + 100, Theme.text(13.5f, th.textSub, false));
+        c.drawText("外屏画面回显（平板监视器）", tx, blockTop + 44, Theme.text(20f, th.textMain, true));
+        c.drawText("物理外屏直抓 · 不中断外屏当前 App", tx, blockTop + 74, Theme.text(13.5f, th.textSub, false));
+        c.drawText("小窗可无极缩放 · 全屏触屏直控外屏", tx, blockTop + 96, Theme.text(13.5f, th.textSub, false));
         int badgeBg = extOk ? 0x1F10B981 : 0x1F64748B;
         int badgeFg = extOk ? 0xFF0B8A5C : th.textFaint;
-        String badgeTxt = extOk ? "外屏在线，可直接打开预览" : "未连接外屏 · 连接后可开启回显";
+        String badgeTxt = extOk ? (realSt == ModeController.ST_EXTEND ? "扩展桌面在线，可直接打开预览" : "镜像画面在线，可直接预览") : "未连接外屏 · 连接后可开启回显";
         float badgeW = Theme.text(12f, badgeFg, true).measureText(badgeTxt) + 24f;
-        float badgeY = blockTop + blockH - 32;
+        float badgeY = blockTop + blockH - 34;
         rr(c, tx, badgeY, badgeW, 24, 12, Theme.paint(badgeBg));
         c.drawText(badgeTxt, tx + 12, badgeY + 17, Theme.text(12f, badgeFg, true));
 
-        // 两个并列入口按钮（右对齐）
-        float bGap = 16f, btnW = Math.min(238f, (bw - 560f - bGap) * 0.5f);
-        float b1L = R - 40f - 24f - btnW - bGap - btnW;
-        float b2L = b1L + btnW + bGap;
+        float bGap = 14f, btnW = 208f;
+        float b2L = R - 20f - btnW, b1L = b2L - bGap - btnW;
         float bTop = blockTop + 26f, bH = blockH - 52f;
 
         rr(c, b1L, bTop, btnW, bH, 16, Theme.paint(th.dark ? 0xCC162D50 : 0xFFEEF4FF));
         rr(c, b1L, bTop, btnW, bH, 16, Theme.stroke(withAlpha(th.blue, extOk ? 0x4D : 0x22), 2f));
-        Theme.drawIcon(c, "pip", b1L + 32, bTop + 36, 26, extOk ? th.blue : th.textFaint);
-        c.drawText(smallOn ? "关闭小窗" : "小窗预览", b1L + 50, bTop + 42, Theme.text(20f, extOk ? th.textMain : th.textFaint, true));
-        c.drawText(smallOn ? "点击停止小窗回显" : "首页悬浮边看边用", b1L + 22, bTop + bH - 22, Theme.text(13f, th.textSub, false));
+        Theme.drawIcon(c, "pip", b1L + 30, bTop + 34, 24, extOk ? th.blue : th.textFaint);
+        c.drawText(smallOn ? "关闭小窗" : "小窗预览", b1L + 48, bTop + 40, Theme.text(19f, extOk ? th.textMain : th.textFaint, true));
+        c.drawText(smallOn ? "点击停止小窗回显" : "悬浮边看边用", b1L + 20, bTop + bH - 20, Theme.text(13f, th.textSub, false));
         hits.add(new Hit(b1L, bTop, btnW, bH, b1L, bTop, btnW, bH, "m_small", K_MODAL));
         modalActions.put("m_small", "mon:small");
 
         rr(c, b2L, bTop, btnW, bH, 16, Theme.paint(extOk ? th.blue : 0xFF93B4F5));
-        Theme.drawIcon(c, "expand", b2L + 32, bTop + 36, 26, Color.WHITE);
-        c.drawText("全屏预览", b2L + 50, bTop + 42, Theme.text(20f, Color.WHITE, true));
-        c.drawText("铺满画面 · 触屏直控外屏", b2L + 22, bTop + bH - 22, Theme.text(13f, 0xDFFFFFFF, false));
+        Theme.drawIcon(c, "expand", b2L + 30, bTop + 34, 24, Color.WHITE);
+        c.drawText("全屏预览", b2L + 48, bTop + 40, Theme.text(19f, Color.WHITE, true));
+        c.drawText("触屏直控外屏", b2L + 20, bTop + bH - 20, Theme.text(13f, 0xDFFFFFFF, false));
         hits.add(new Hit(b2L, bTop, btnW, bH, b2L, bTop, btnW, bH, "m_full", K_MODAL));
         modalActions.put("m_full", "mon:full");
 
-        // 既有模式三卡（紧凑排布，动作与文案保持不变）
-        float top2 = blockTop + blockH + 18f;
-        String[] titles = {"0 日用模式", "1 镜像模式", "2 扩展模式"};
-        String[] subs = {"普通手持平板桌面", "1:1 复刻平板画面到大屏", "外屏显示我们的桌面"};
-        int cur = mc.state();
-        float cardW = (w - 80 - 48) / 3f;
-        for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (cardW + 24), top2, x + i * (cardW + 24) + cardW, top2 + 132);
-            addModalItem(hits, i, r, titles[i], subs[i], "mode:" + i, cur == i, true);
+        // 2) 外屏输出模式（与系统一致的真实两态：扩展 / 镜像；反显直接读系统实时状态）
+        float modeLblY = yTop + 298f;
+        c.drawText("外屏输出模式", x, modeLblY, Theme.text(16.5f, th.textMain, true));
+        Paint hintP = Theme.text(13.5f, switching ? th.blueStrong : th.textSub, switching);
+        hintP.setTextAlign(Paint.Align.RIGHT);
+        String hintTxt = switching ? "正在切换中，系统过渡约需几秒，请勿重复点击…"
+                : (extOk ? "状态实时同步系统 · 切镜像会关闭外屏已打开的应用" : "连接外接显示器后即可切换");
+        c.drawText(hintTxt, R, modeLblY, hintP);
+
+        int[] modeVals = {ModeController.ST_EXTEND, ModeController.ST_MIRROR};
+        String[] mTitles = {"扩展模式", "镜像模式"};
+        String[] mSubs = {"外屏独立桌面 · 与平板同时运行不同内容", "外屏 1:1 同步复刻平板画面 · 适合演示"};
+        String[] mIcons = {"expand", "monitor"};
+        String[] mKeys = {"mode_ext", "mode_mirror"};
+        float mTop = yTop + 314f, mH = 118f, mGap = 20f, mW = (bw - mGap) * 0.5f;
+        for (int i = 0; i < 2; i++) {
+            int val = modeVals[i];
+            boolean sel = extOk && realSt == val;
+            boolean isTarget = switching && mc.switchingTargetMode() == val;
+            float l = x + i * (mW + mGap), t = mTop;
+            rr(c, l, t, mW, mH, 22, Theme.paint(sel ? th.blueSoft : (th.dark ? 0xB3192D4B : 0xD9FFFFFF)));
+            rr(c, l, t, mW, mH, 22, Theme.stroke(sel ? th.blue : th.glassBorder, sel ? 2.4f : 1.3f));
+
+            int fg = !extOk ? th.textFaint : (sel ? th.blueStrong : th.textMain);
+            rr(c, l + 22, t + 32, 54, 54, 15, Theme.paint(extOk ? (sel ? th.blue : th.blueSoft) : th.glass));
+            Theme.drawIcon(c, mIcons[i], l + 49, t + 59, 28, extOk && sel ? Color.WHITE : (extOk ? th.blue : th.textFaint));
+
+            c.drawText(mTitles[i], l + 92, t + 45, Theme.text(21f, fg, true));
+            c.drawText(extOk ? mSubs[i] : "未连接外接显示器", l + 92, t + 75, Theme.text(13.5f, extOk ? th.textSub : th.textFaint, false));
+
+            String pillTxt = isTarget ? "切换中…" : (sel ? "● 当前模式" : (extOk ? "点击切换" : "未连接"));
+            Paint pp = Theme.text(13f, isTarget || sel ? th.blueStrong : th.textFaint, true);
+            float pw = pp.measureText(pillTxt) + 26f;
+            rr(c, l + mW - pw - 20, t + 20, pw, 28, 14, Theme.paint(isTarget || sel ? th.blueSoft : (th.dark ? 0x33FFFFFF : 0x14000000)));
+            c.drawText(pillTxt, l + mW - pw - 20 + 13, t + 39, pp);
+
+            hits.add(new Hit(l, t, mW, mH, l, t, mW, mH, mKeys[i], K_MODAL));
+            modalActions.put(mKeys[i], "mode:" + val);
         }
 
-        float y2 = top2 + 150;
-        c.drawText("有线投屏直控（不跳系统设置页）", x, y2 + 16, Theme.text(16f, th.textSub, true));
-        String[] bl = {
-            "声音：" + (mc.getOutputSound() == 1 ? "显示器" : "平板"),
-            "方位：位置 " + mc.getExtPosition(),
-            "分辨率 / 帧率 ›"
-        };
-        for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (cardW + 24), y2 + 30, x + i * (cardW + 24) + cardW, y2 + 92);
-            addModalItem(hits, 3 + i, r, bl[i], "", "disp:" + i, false, true);
-        }
+        // 3) 声音输出与分辨率/刷新率（已按需求移除「方位」项）
+        float rY = yTop + 450f, rH = 80f;
+        RectF sR = new RectF(x, rY, x + mW, rY + rH);
+        String soundVal = audioSw ? "切换中…" : (mc.getOutputSound() == 1 ? "显示器声音 ›" : "平板扬声器 ›");
+        if (!extOk && mc.getOutputSound() != 1 && !audioSw) soundVal = "平板扬声器（未接外屏）›";
+        addModalItem(hits, 20, sR, "声音输出（点击切换）", soundVal, "disp:0", mc.getOutputSound() == 1 && extOk, false);
+
+        RectF pR = new RectF(x + mW + mGap, rY, x + mW + mGap + mW, rY + rH);
+        String resVal = extOk ? mc.extSummary() + " ›" : "分辨率 / 刷新率 ›";
+        addModalItem(hits, 21, pR, "外屏分辨率 / 帧率", resVal, "disp:2", false, false);
 
         String[] foot = {mc.isDefaultHome() ? "默认桌面：已是 Y700 Desk" : "设为默认桌面", "更多设置", "关闭"};
-        float fw = (w - 80 - 40) / 3f;
+        float fw = (bw - 40) / 3f;
         for (int i = 0; i < 3; i++) {
-            RectF r = new RectF(x + i * (fw + 20), modalCard.bottom - 98, x + i * (fw + 20) + fw, modalCard.bottom - 38);
+            RectF r = new RectF(x + i * (fw + 20), modalCard.bottom - 88, x + i * (fw + 20) + fw, modalCard.bottom - 30);
             addModalItem(hits, 6 + i, r, foot[i], "", "modefoot:" + i, false, false);
         }
+
+        h.removeCallbacks(modePopupTick);
+        h.postDelayed(modePopupTick, switching || audioSw ? 400L : 1200L);
         lastHits = new ArrayList<>(hits);
     }
 
@@ -1735,14 +1781,13 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             invalidate();
         } else if (ma.startsWith("mode:")) {
             int s = Integer.parseInt(ma.substring(5));
-            popup = POP_NONE;
+            if (s == ModeController.ST_DAILY) s = ModeController.ST_MIRROR;
+            if (mc.isSwitchingMode()) { toast("正在切换输出模式，请稍候…"); return; }
+            // 保持弹窗打开，让用户实时看到切换中状态与切完后的真实反显
             mc.setOutputState(s, host, toastSink());
             invalidate();
         } else if ("disp:0".equals(ma)) {
             mc.toggleAudioTarget(toastSink());
-            invalidate();
-        } else if ("disp:1".equals(ma)) {
-            mc.cycleExtPosition(toastSink());
             invalidate();
         } else if ("disp:2".equals(ma)) {
             if (mc.extDisplayId() < 0) { toast("请先连接外接显示器"); return; }

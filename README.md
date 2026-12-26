@@ -2,7 +2,9 @@
 
 联想拯救者 Y700 四代（TB322FC，Android 15 / ZUXOS，KernelSU root）专属的桌面 App（计划包名 `com.y700.desk`），目标是替代系统默认桌面（HOME / SECONDARY_HOME），在一个干净、可控的环境里实现「主屏桌面 + 外接屏原生桌面 + 外接 App 直出与平板触控回显」。
 
-> **当前状态（2026-12-25）**：**v0.1 骨架桌面 App 已落地并真机验证**（包名 `com.y700.desk`，无 Gradle 手写 `build.bat`，构建输出 `BUILD_OK`）。已在本机设为默认桌面（HOME），日常与小米蓝牙语音遥控器全链路实测通过；插线进入状态 `2` 扩展模式已实测：外屏作为 `SECONDARY_HOME` 原生渲染我们的扩展桌面，并由前台焦点窗口通过 `WindowInsetsController.hide(navigationBars())` 收起联想底部 `Taskbar_dp` 白条（`isVisible=false`）；状态 `1`（镜像）代码已写好。详细构建/部署/恢复命令见 [`tools/README.md`](tools/README.md)。
+> **更新注记（2026-12-26）**：外接屏桌面已拆为独立组件 `ExtHomeActivity`（`singleTask` + 独立 affinity，避免切镜像时 ZUI `forceRemoveAllTasks` 循环补拉 Home 触发 Watchdog）；「外接显示器」弹窗精简为「扩展模式 / 镜像模式」两态 + 外屏画面回显 + 声音/分辨率（去掉方位），扩展↔镜像连续切换与声音双向切换已真机验证无重启。避免在镜像模式（`pc_mode=0`）下热插拔 USB-C 线（高通 HWC 厂商扩展 `qtiSetLayerType` 底层崩溃风险）。详见 `AGENTS.md` 第 20 条。
+>
+> **当前状态（2026-12-25）**：**v0.1 骨架桌面 App 已落地并真机验证**（包名 `com.y700.desk`，无 Gradle 手写 `build.bat`，构建输出 `BUILD_OK`）。已在本机设为默认桌面（HOME），日常与小米蓝牙语音遥控器全链路实测通过；插线进入状态 `2` 扩展模式已实测：外屏作为 `SECONDARY_HOME` 原生渲染我们的扩展桌面，并由前台焦点窗口通过 `WindowInsetsController.hide(navigationBars())` 收起联想底部 `Taskbar_dp` 白条（`isVisible=false`）；扩展↔镜像切换已实测安全通过（外屏桌面组件 `ExtHomeActivity`）。详细构建/部署/恢复命令见 [`tools/README.md`](tools/README.md)。
 >
 > 工程结构：单 Activity `MainActivity`（在 display 0 渲染日常桌面并自适应横屏/竖屏，在非 0 显示器渲染横屏扩展桌面），自绘 `DeskView`（深浅双主题、应用抽屉、设置弹窗、应用长按菜单、常用/Dock 互斥与首页拖拽换位、三态与有线投屏直控弹窗），同进程 `DeskBus` 按「当前操控屏」转发按键，`ModeController` 管三态状态机/热插拔/默认桌面，`DeskA11yService` 提供零 root 多任务全局动作。偏好持久化于 `SharedPreferences("y700desk")`：`favs`/`favs_user_set`（常用）、`dock`/`dock_user_set`（Dock 应用）——两者严格互斥（`AppRepo.placeApp` 原子写两份 CSV）；外接屏扩展桌面自 2026-12-25 起使用**独立的 `extscr_favs`/`extscr_dock`/`extscr_favs_user_set`/`extscr_dock_user_set`**（默认常用为空、独立默认 Dock、上限同为 7，与外屏 Dock 显隐开关 `ext_dock` 隔离），主屏与外屏各自维护常用/Dock 长按菜单、拖拽互换与抽屉角标；**外屏不提供任何桌面设置入口**（Dock 尾区仅「分隔线 + 全部应用」，MENU/Start 不打开设置），一切配置只在平板主屏完成。
 
@@ -49,7 +51,7 @@ y700-desk/
 │       └── 0001-desktop-as-default-launcher.md # 架构决策记录：为什么另起独立默认桌面仓库
 ├── build.bat                                   # 无 Gradle 手写构建脚本（JDK17 + build-tools 35.0.0，成功输出 BUILD_OK）
 ├── app/
-│   ├── AndroidManifest.xml                     # HOME / SECONDARY_HOME / 无障碍服务声明
+│   ├── AndroidManifest.xml                     # HOME（MainActivity）/ SECONDARY_HOME（ExtHomeActivity）/ 无障碍服务声明
 │   └── res/                                    # 图标、字符串与无障碍服务配置 XML
 ├── src/com/y700/desk/                          # 纯 Java 源码（MainActivity / DeskView / ModeController / AppRepo / Theme / Store / InputTracker / RootExec / DeskBus / DeskA11yService）
 ├── tools/                                      # 一键设为默认桌面 / 恢复联想桌面脚本及说明

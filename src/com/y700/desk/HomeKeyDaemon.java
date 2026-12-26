@@ -526,7 +526,8 @@ public class HomeKeyDaemon {
         int me = isMonitorFull() ? monitorExtId() : -1;
         int displayId = me > 0 ? me : resolveFocusedDisplayId();
         System.out.println("house down code=" + rawCode + " -> target display " + displayId);
-        execAsync("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN >/dev/null 2>&1");
+        String homeComp = displayId != 0 ? "com.y700.desk/.ExtHomeActivity" : "com.y700.desk/.MainActivity";
+        execAsync("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n " + homeComp + " -a android.intent.action.MAIN >/dev/null 2>&1");
         execAsync("/system/bin/am broadcast -n com.y700.desk/.HomeKeyReceiver -a com.y700.desk.action.HOME_RESET --ei displayId " + displayId + " >/dev/null 2>&1");
     }
 

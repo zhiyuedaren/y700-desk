@@ -111,9 +111,51 @@ final class ModeController {
     }
 
     int state() {
-        int s = Store.outputState(app);
-        if (s != ST_DAILY && findExtDisplayId() < 0) return ST_DAILY;
-        return s;
+        // 实时读系统真实模式，不再信本地 prefs output_state（插线自动扩展时 prefs 常为 0 导致反显成「日用/手持」）
+        int extId = findExtDisplayId();
+        if (extId < 0) return ST_DAILY; // 未接外屏：仅平板本机态
+        try {
+            int pc = sysIntFresh("zui_dp_display_pc_mode", cachedPcMode >= 0 ? cachedPcMode : 0);
+            cachedPcMode = pc;
+            return pc == 1 ? ST_EXTEND : ST_MIRROR;
+        } catch (Throwable t) {
+            return ST_EXTEND;
+        }
+    }
+
+    // ==================== 模式切换防重启静默保护 ====================
+    // root 守护（模拟鼠标 PointerEngine 等）看到该文件（12s 内新鲜）时暂停 dumpsys 轮询与鼠标/触摸注入，
+    // 防止 OVDesktopController 切模式 forceRemoveAllTasks 时并发争抢 WMS/AMS 锁触发 Watchdog 软重启。
+    static final String QUIET_FILE = "/data/local/tmp/.y700_desk_quiet";
+    private volatile boolean switchingMode = false;
+    private volatile int switchTargetMode = -1;
+    private volatile boolean switchingAudio = false;
+
+    boolean isSwitchingMode() { return switchingMode; }
+    int switchingTargetMode() { return switchTargetMode; }
+    boolean isSwitchingAudio() { return switchingAudio; }
+
+    static boolean isSystemQuiet() {
+        try {
+            java.io.File f = new java.io.File(QUIET_FILE);
+            if (!f.exists()) return false;
+            long age = System.currentTimeMillis() - f.lastModified();
+            return age >= -2000L && age < 12000L;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void touchQuietFlag() {
+        try {
+            RootExec.run("touch " + QUIET_FILE, 4000);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void clearQuietFlag() {
+        try {
+            RootExec.run("rm -f " + QUIET_FILE, 3000);
+        } catch (Throwable ignored) { }
     }
 
     int extDisplayId() {
@@ -234,43 +276,122 @@ final class ModeController {
         });
     }
 
-    void setOutputState(final int target, Activity fromActivity, final ToastSink sink) {
-        if (target != ST_DAILY && extDisplayId() < 0) {
-            if (sink != null) sink.toast("当前未连接外接显示器，保持在日用模式");
+    /** 切模式前优雅移除当前外屏上的非 Home 应用任务，返回清理数量。不碰 Home 任务，避免预清理本身拉起桌面。 */
+    private int preCleanExternalTasksForModeSwitch(int targetExtId) {
+        if (targetExtId < 0) return 0;
+        int removed = 0;
+        try {
+            RootExec.Result dump = RootExec.run("dumpsys activity activities", 6000);
+            if (dump.ok && dump.out != null) {
+                java.util.List<Integer> ids = new java.util.ArrayList<>();
+                boolean inExt = false;
+                for (String line : dump.out.split("\n")) {
+                    if (line.contains("Display #")) {
+                        inExt = line.contains("Display #" + targetExtId + " ");
+                        continue;
+                    }
+                    if (!inExt || !line.contains("Task{")) continue;
+                    if (line.contains("type=home") || line.contains("com.y700.desk")) continue;
+                    int hashIdx = line.indexOf(" #");
+                    if (hashIdx < 0) continue;
+                    int end = hashIdx + 2;
+                    while (end < line.length() && Character.isDigit(line.charAt(end))) end++;
+                    if (end > hashIdx + 2) {
+                        try { ids.add(Integer.parseInt(line.substring(hashIdx + 2, end))); } catch (Throwable ignored) { }
+                    }
+                }
+                if (!ids.isEmpty()) removed = TaskbarOps.removeTasks(app, ids);
+            }
+        } catch (Throwable ignored) { }
+        android.util.Log.i("Y700DeskMode", "preCleanExternalTasks removed=" + removed + " on display " + targetExtId);
+        return removed;
+    }
+
+    void setOutputState(int target, Activity fromActivity, ToastSink sink) {
+        if (target != ST_MIRROR && target != ST_EXTEND) target = ST_MIRROR; // 旧「0 日用」在插线时底层就是镜像，统一收敛
+        final int realTarget = target;
+        if (switchingMode) {
+            if (sink != null) sink.toast("正在切换输出模式，请稍候…");
+            return;
+        }
+        final int extId = extDisplayId();
+        if (extId < 0) {
+            if (sink != null) sink.toast("请先连接外接显示器");
             notifyAllMain();
             return;
         }
-        final Activity ctxAct = fromActivity != null ? fromActivity : DeskBus.mainActivity();
-        final int prevState = Store.outputState(app);
-        Store.sp(app).edit().putInt("output_state", target).apply();
-        if (target != ST_EXTEND) {
-            Store.sp(app).edit().putBoolean("control_ext", false).apply();
-        } else {
-            Store.sp(app).edit().putBoolean("control_ext", true).apply();
+        final int cur = state();
+        if (cur == realTarget) {
+            if (realTarget == ST_EXTEND && DeskBus.activityOn(extId) == null) {
+                launchSecondaryDesk(fromActivity != null ? fromActivity : DeskBus.mainActivity());
+                if (sink != null) sink.toast("正在准备外屏扩展桌面…");
+            } else if (sink != null) {
+                sink.toast(realTarget == ST_EXTEND ? "当前已是扩展模式" : "当前已是镜像模式");
+            }
+            notifyAllMain();
+            return;
         }
+
+        switchingMode = true;
+        switchTargetMode = realTarget;
+        final boolean toMirror = (realTarget == ST_MIRROR);
+        Store.sp(app).edit().putInt("output_state", realTarget).putBoolean("mirror_touched", false).putBoolean("control_ext", false).apply();
         notifyAllMain();
 
         io.execute(new Runnable() {
             @Override public void run() {
-                SharedPreferences sp = Store.sp(app);
-                if (target == ST_DAILY || target == ST_EXTEND) {
-                    // 若之前由我们开启过系统镜像，先恢复系统原镜像键，避免和我们的桌面冲突
-                    if (sp.getBoolean("mirror_touched", false)) {
-                        restoreMirrorSync();
+                boolean ok = false;
+                try {
+                    // 1) 先关掉小窗/全屏监视拉流与旧外屏桌面窗口实例，避免切屏时抓帧/窗口并发变动
+                    main.post(new Runnable() { @Override public void run() {
+                        try { SmallMonitorView.closeActive(); } catch (Throwable ignored) { }
+                        try { MonitorActivity.dismissIfOpen(); } catch (Throwable ignored) { }
+                        try { DeskBus.finishSecondary(); } catch (Throwable ignored) { }
+                    } });
+
+                    // 2) 开启守护静默（暂停模拟鼠标 dumpsys 轮询与鼠标/触摸注入）
+                    touchQuietFlag();
+                    Thread.sleep(900); // 等待守护在途 dumpsys 子进程退出、外屏旧桌面窗口收尾
+
+                    // 3) 切镜像前用 removeTask 预清外屏非 Home 应用任务，给系统 forceRemoveAllTasks 留空任务树，
+                    //    避免它在删嵌套任务树途中级联触发 resumeHomeActivity / onConfigurationChanged。
+                    if (toMirror) preCleanExternalTasksForModeSwitch(extId);
+
+                    // 4) 写入 zui_dp_display_pc_mode + projection_mode_last_value（与官方 ProjectionManager 一致）
+                    int pcVal = toMirror ? 0 : 1;
+                    boolean modeCmdOk = TaskbarOps.setSystemMode(app, pcVal);
+                    if (TaskbarOps.lastModeNow == 0 || TaskbarOps.lastModeNow == 1) cachedPcMode = TaskbarOps.lastModeNow;
+
+                    // 5) 静默等待系统完成过渡：期间不跑 dumpsys activity、不 am start 抢 WMS 锁，只读 Settings 内存缓存。
+                    Thread.sleep(toMirror ? 4200L : 3000L);
+                    int nowPc = sysIntFresh("zui_dp_display_pc_mode", pcVal);
+                    cachedPcMode = nowPc;
+                    ok = (nowPc == pcVal) || (modeCmdOk && TaskbarOps.lastModeNow == pcVal);
+
+                    if (!toMirror && ok) {
+                        // 扩展：先撤静默再显式拉起外屏专用桌面 ExtHomeActivity（不 setLaunchBounds，不带 MULTIPLE_TASK）
+                        clearQuietFlag();
+                        int eidNow = extDisplayId();
+                        if (eidNow > 0) {
+                            RootExec.run("/system/bin/am start --display " + eidNow + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.ExtHomeActivity", 8000);
+                        }
+                        Thread.sleep(1500L);
                     }
+                } catch (Throwable t) {
+                    android.util.Log.w("Y700DeskMode", "setOutputState error", t);
+                } finally {
+                    clearQuietFlag();
+                    switchingMode = false;
+                    switchTargetMode = -1;
+                    Store.sp(app).edit().putInt("output_state", state()).apply();
+                    if (!toMirror && ok) ensureExtDesktopFullscreenAsync();
+                    notifyAllMain();
+                    final boolean fOk = ok;
+                    final String name = toMirror ? "镜像模式" : "扩展模式";
+                    if (sink != null) main.post(new Runnable() { @Override public void run() {
+                        sink.toast(fOk ? ("已切换：" + name) : "模式切换未完成，请检查外屏连接后重试");
+                    } });
                 }
-                if (target == ST_DAILY) {
-                    main.post(new Runnable() { @Override public void run() { DeskBus.finishSecondary(); } });
-                } else if (target == ST_MIRROR) {
-                    main.post(new Runnable() { @Override public void run() { DeskBus.finishSecondary(); } });
-                    backupMirrorIfNeeded(sp);
-                    // zui_dp_display_pc_mode: 1=扩展, 0=镜像（切前备份，切回日用/扩展时恢复）
-                    RootExec.run("settings put system zui_dp_display_pc_mode 0; settings put system projection_mode_last_value 0", 5000);
-                    main.post(new Runnable() { @Override public void run() { if (sink != null) sink.toast("已切换到系统镜像模式"); } });
-                } else if (target == ST_EXTEND) {
-                    launchSecondaryDesk(ctxAct);
-                }
-                notifyAllMain();
             }
         });
     }
@@ -308,7 +429,7 @@ final class ModeController {
             @Override public void run() {
                 RootExec.Result probe = RootExec.run("echo ok", 1500);
                 if (probe.ok) {
-                    RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity", 8000);
+                    RootExec.run("/system/bin/am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.ExtHomeActivity", 8000);
                 } else {
                     main.post(new Runnable() {
                         @Override public void run() { javaLaunchSecondaryNoBounds(extId, fromActivity); }
@@ -327,14 +448,15 @@ final class ModeController {
             @Override public void run() {
                 RootExec.Result probe = RootExec.run("echo ok", 1500);
                 if (probe.ok) {
-                    RootExec.run("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN", 8000);
+                    String comp = displayId != Display.DEFAULT_DISPLAY ? "com.y700.desk/.ExtHomeActivity" : "com.y700.desk/.MainActivity";
+                    RootExec.run("/system/bin/am start --display " + displayId + " --windowingMode 1 -f 0x10000000 -n " + comp + " -a android.intent.action.MAIN", 8000);
                 } else {
                     main.post(new Runnable() {
                         @Override public void run() {
                             try {
                                 MainActivity base = DeskBus.mainActivity();
                                 if (base == null) return;
-                                Intent it = new Intent(base, MainActivity.class);
+                                Intent it = new Intent(base, displayId != Display.DEFAULT_DISPLAY ? ExtHomeActivity.class : MainActivity.class);
                                 it.setAction(Intent.ACTION_MAIN);
                                 it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                                 ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(displayId);
@@ -351,7 +473,7 @@ final class ModeController {
         try {
             Activity base = fromActivity != null ? fromActivity : DeskBus.mainActivity();
             if (base == null || base.isFinishing()) return;
-            Intent it = new Intent(base, MainActivity.class);
+            Intent it = new Intent(base, ExtHomeActivity.class);
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ActivityOptions opt = ActivityOptions.makeBasic().setLaunchDisplayId(extId);
             base.startActivity(it, opt.toBundle());
@@ -372,6 +494,7 @@ final class ModeController {
 
     /** 仅在外屏桌面回到前台时调用：公开 WindowMetrics API 对比当前与最大窗口区域；非全屏时延迟 900ms 二次确认才修复，不误伤过渡态。 */
     void ensureExtDesktopFullscreenAsync() {
+        if (switchingMode) return;
         final int extId = extDisplayId();
         if (extId <= 0) return;
         final MainActivity sub = DeskBus.activityOn(extId);
@@ -382,6 +505,7 @@ final class ModeController {
                 MainActivity s2 = DeskBus.activityOn(extId);
                 if (s2 == null || s2.isFinishing() || !s2.isTaskVisibleForFsCheck()) return;
                 if (isWindowFillsScreen(s2)) return;
+                if (switchingMode) return;
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - lastExtFsFixMs < 8000) return;
                 lastExtFsFixMs = now;
@@ -410,7 +534,7 @@ final class ModeController {
                 String cmd = "am force-stop com.y700.desk; sleep 0.6; "
                         + "am start --display 0 --windowingMode 1 -n com.y700.desk/.MainActivity -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; "
                         + "sleep 0.5; "
-                        + "am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.MainActivity >/dev/null";
+                        + "am start --display " + extId + " --windowingMode 1 -f 0x10000000 -n com.y700.desk/.ExtHomeActivity >/dev/null";
                 RootExec.run(cmd, 12000);
             }
         });
@@ -431,7 +555,7 @@ final class ModeController {
         for (String line : lines) {
             if (line.contains("Display #")) inExt = line.contains("Display #" + extId + " ");
             if (!inExt) continue;
-            if (line.contains("com.y700.desk/.MainActivity") && line.contains("Task{")) {
+            if ((line.contains("com.y700.desk/.ExtHomeActivity") || line.contains("com.y700.desk/.MainActivity")) && line.contains("Task{")) {
                 int hashIdx = line.indexOf(" #");
                 if (hashIdx > 0) {
                     int end = hashIdx + 2;
@@ -519,30 +643,56 @@ final class ModeController {
 
     // ====== 有线投屏控制项：声音 / 方位 / 分辨率 ======
 
+    /** 绕过 Settings.System 进程内静态缓存直读最新值（外部 shell / root app_process 写入后不会读到旧缓存）。 */
+    private volatile int cachedAudioOut = -1;
+    private volatile long cachedAudioAt = 0L;
+    private volatile int cachedPcMode = -1;
+
+    private int sysIntFresh(String key, int defVal) {
+        try { return Settings.System.getInt(app.getContentResolver(), key, defVal); }
+        catch (Throwable t) { return defVal; }
+    }
+
     int getOutputSound() {
-        try { return Settings.System.getInt(app.getContentResolver(), "output_sound", 1); } catch (Throwable t) { return 1; }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (cachedAudioOut >= 0 && now - cachedAudioAt < 20000L) return cachedAudioOut;
+        int v = sysIntFresh("output_sound", cachedAudioOut >= 0 ? cachedAudioOut : 0);
+        cachedAudioOut = v;
+        cachedAudioAt = now;
+        return v;
     }
 
     void toggleAudioTarget(final ToastSink sink) {
-        final int next = getOutputSound() == 1 ? 0 : 1;
-        try {
-            AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-            if (am != null) {
-                if (next == 1) {
-                    am.setSpeakerphoneOn(false);
-                    am.setParameters("CMD_SET_HDMI_AUDIO_DEVICE=AUX_DIGITAL");
-                } else {
-                    am.setParameters("CMD_SET_HDMI_AUDIO_DEVICE=SPK");
-                    am.setSpeakerphoneOn(true);
-                }
-            }
-        } catch (Throwable ignored) { }
+        if (switchingAudio) {
+            if (sink != null) sink.toast("正在切换声音，请稍候…");
+            return;
+        }
+        final int cur = getOutputSound();
+        final int next = cur == 1 ? 0 : 1;
+        // 与官方 ZuiSettings 一致：DP/外屏不在线时不允许切到显示器声音（但允许切回平板扬声器）
+        if (next == 1 && extDisplayId() < 0) {
+            if (sink != null) sink.toast("请先连接外接显示器，再切换到显示器声音");
+            return;
+        }
+        switchingAudio = true;
         io.execute(new Runnable() {
             @Override public void run() {
-                RootExec.run("settings put system output_sound " + next, 3000);
+                boolean ok = false;
+                try {
+                    boolean cmdOk = TaskbarOps.setAudioOutput(app, next);
+                    if (TaskbarOps.lastAudioNow == 0 || TaskbarOps.lastAudioNow == 1) {
+                        cachedAudioOut = TaskbarOps.lastAudioNow;
+                        cachedAudioAt = android.os.SystemClock.uptimeMillis();
+                    }
+                    ok = cmdOk && getOutputSound() == next;
+                } catch (Throwable ignored) { }
+                switchingAudio = false;
                 notifyAllMain();
+                final boolean fOk = ok;
                 if (sink != null) main.post(new Runnable() {
-                    @Override public void run() { sink.toast(next == 1 ? "声音输出：显示器" : "声音输出：平板扬声器"); }
+                    @Override public void run() {
+                        sink.toast(fOk ? (next == 1 ? "声音已切换：显示器" : "声音已切换：平板扬声器") : "声音切换未生效，请重试");
+                    }
                 });
             }
         });
