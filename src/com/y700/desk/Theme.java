@@ -238,6 +238,28 @@ final class Theme {
             case "search":
                 c.drawCircle(21, 21, 12, st); c.drawLine(30, 30, 41, 41, st);
                 break;
+            case "bolt":
+                st.setStrokeWidth(3.2f);
+                Path bt = new Path();
+                bt.moveTo(28, 5); bt.lineTo(13, 27); bt.lineTo(24, 27);
+                bt.lineTo(21, 45); bt.lineTo(37, 22); bt.lineTo(26, 22); bt.close();
+                c.drawPath(bt, fl);
+                break;
+            case "sound":
+                Path sp = new Path();
+                sp.moveTo(8, 20); sp.lineTo(16, 20); sp.lineTo(26, 11); sp.lineTo(26, 39); sp.lineTo(16, 30); sp.lineTo(8, 30); sp.close();
+                c.drawPath(sp, fl);
+                c.drawArc(27, 16, 39, 34, -40, 80, false, st);
+                c.drawArc(31, 11, 47, 39, -40, 80, false, st);
+                break;
+            case "mute":
+                Path mp = new Path();
+                mp.moveTo(8, 20); mp.lineTo(16, 20); mp.lineTo(26, 11); mp.lineTo(26, 39); mp.lineTo(16, 30); mp.lineTo(8, 30); mp.close();
+                c.drawPath(mp, fl);
+                st.setStrokeWidth(3.8f);
+                c.drawLine(32, 19, 45, 32, st);
+                c.drawLine(45, 19, 32, 32, st);
+                break;
             case "check":
                 st.setStrokeWidth(4f);
                 Path ck = new Path(); ck.moveTo(12, 26); ck.lineTo(21, 35); ck.lineTo(39, 15);

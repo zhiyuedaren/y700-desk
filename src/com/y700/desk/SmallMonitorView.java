@@ -11,6 +11,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.RectF;
 import android.hardware.display.DisplayManager;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Display;
@@ -151,6 +152,7 @@ public class SmallMonitorView extends FrameLayout {
     private final ExtPreviewSession session;
     private volatile int capW, capH;
     private boolean closed;
+    private boolean muted, weMuted;
     private WindowManager wm;
     private WindowManager.LayoutParams wmLp;
 
@@ -223,12 +225,24 @@ public class SmallMonitorView extends FrameLayout {
         setFocusableInTouchMode(false);
 
         session = new ExtPreviewSession(appCtx, sv);
+        muted = Store.sp(appCtx).getBoolean("sm_muted", false);
+        if (muted) {
+            weMuted = !isMusicMuted();
+            setMusicMute(appCtx, true);
+        }
         MAIN.postDelayed(secTick, 1000);
     }
 
     private void closeSelf() {
         if (closed) return;
         closed = true;
+        // 小窗关闭或进入全屏时，若静音是由本小窗开启的，自动归还媒体声音，避免用户后续看其他 App 无声
+        if (weMuted) {
+            weMuted = false;
+            setMusicMute(appCtx, false);
+            Store.sp(appCtx).edit().putBoolean("sm_muted", false).apply();
+            muted = false;
+        }
         removeCallbacks(secTick);
         removeCallbacks(capSyncRunnable);
         if (sActive == this) sActive = null;
@@ -308,7 +322,48 @@ public class SmallMonitorView extends FrameLayout {
     }
 
     private RectF closeRect(float w, float s) { return new RectF(w - 46 * s, 3 * s, w - 6 * s, 43 * s); }
-    private RectF fullRect(float w, float s) { return new RectF(w - 140 * s, 7 * s, w - 52 * s, 39 * s); }
+    private RectF fullRect(float w, float s) { return new RectF(w - 188 * s, 7 * s, w - 100 * s, 39 * s); }
+    private RectF muteRect(float w, float s) { return new RectF(w - 94 * s, 3 * s, w - 50 * s, 43 * s); }
+
+    private boolean isMusicMuted() {
+        try {
+            AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+            return am != null && am.isStreamMute(AudioManager.STREAM_MUSIC);
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 静音/恢复 STREAM_MUSIC：优先 AudioManager 静音方向（保留原音量档位），失效时 root 注入 164 静音键兜底。 */
+    private static void setMusicMute(final Context appCtx, final boolean want) {
+        try {
+            AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.isStreamMute(AudioManager.STREAM_MUSIC) == want) return;
+            if (am != null) {
+                // AudioManager.ADJUST_MUTE = -100，ADJUST_TOGGLE_MUTE = -101（取消静音只在已静音时调用）
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, want ? -100 : -101, 0);
+            }
+        } catch (Throwable ignored) { }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try { Thread.sleep(160L); } catch (InterruptedException ignored) { }
+                try {
+                    AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+                    boolean cur = am != null && am.isStreamMute(AudioManager.STREAM_MUSIC);
+                    if (cur != want) RootExec.run("input keyevent 164", 2500);
+                } catch (Throwable ignored) { }
+            }
+        }, "sm-mute").start();
+    }
+
+    private void toggleMute() {
+        boolean target = !muted;
+        if (target) weMuted = !isMusicMuted();
+        else weMuted = false;
+        muted = target;
+        Store.sp(appCtx).edit().putBoolean("sm_muted", target).apply();
+        setMusicMute(appCtx, target);
+        toast(appCtx, target ? "预览已静音 · 点喇叭恢复（关闭小窗自动恢复）" : "预览已取消静音");
+        invalidate();
+    }
     private boolean inResizeZone(float x, float y, float w, float h, float s) {
         return x >= w - 58 * s && y >= h - 58 * s;
     }
@@ -365,10 +420,15 @@ public class SmallMonitorView extends FrameLayout {
         // fps（空间足够时显示在全屏按钮左侧）
         String fpsTxt = String.format(java.util.Locale.US, "%d fps", Math.round(session.fps));
         float fpsW = Theme.text(12.5f * s, th.textSub, false).measureText(fpsTxt);
-        float fpsRight = w - 150 * s;
+        float fpsRight = w - 198 * s;
         if (fpsRight - fpsW > titleEnd + 10 * s) {
             c.drawText(fpsTxt, fpsRight - fpsW, 28.5f * s, Theme.text(12.5f * s, th.textSub, false));
         }
+
+        // 静音按钮（全屏左侧）：只控制媒体流声音，不暂停拉流
+        RectF mr = muteRect(w, s);
+        c.drawCircle(mr.centerX(), mr.centerY(), 16 * s, Theme.paint(muted ? 0x33F59E0B : 0x14FFFFFF));
+        Theme.drawIcon(c, muted ? "mute" : "sound", mr.centerX(), mr.centerY(), 17 * s, muted ? 0xFFF59E0B : th.textSub);
 
         // 全屏主按钮
         RectF fr = fullRect(w, s);
@@ -486,6 +546,8 @@ public class SmallMonitorView extends FrameLayout {
                 if (!moved) {
                     if (closeRect(w, s).contains(x, y)) {
                         closeSelf();
+                    } else if (muteRect(w, s).contains(x, y)) {
+                        toggleMute();
                     } else if (fullRect(w, s).contains(x, y)) {
                         openFullFromOverlay();
                     } else if (y >= 46 * s && y <= h - 40 * s) {

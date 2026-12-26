@@ -47,7 +47,7 @@ final class TaskbarView extends View {
         int extDisplayId();
     }
 
-    private static final int FOCUS_TASK = 0, FOCUS_ACTION = 1;
+    private static final int FOCUS_TASK = 0, FOCUS_ACTION = 1, FOCUS_HEADER = 2;
 
     private static final class Hit {
         final RectF rect;
@@ -97,7 +97,10 @@ final class TaskbarView extends View {
     private static final float PAD_X = 54f;
     private final RectF panel = new RectF();
     private final RectF actionBar = new RectF();
-    private final RectF[] resRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
+    private final RectF bypassRect = new RectF();
+    private long pendingBypassUntil = 0L;
+    private boolean pendingBypassWant = false;
+    private final RectF[] resRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private final RectF[] taskRects = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private final RectF[] actRects = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final RectF confirmCard = new RectF();
@@ -240,8 +243,16 @@ final class TaskbarView extends View {
             return;
         }
 
+        if (focusZone == FOCUS_HEADER) {
+            if ("ok".equals(action)) toggleBypass();
+            else if ("down".equals(action) && n > 0) { focusZone = FOCUS_TASK; invalidate(); }
+            else if ("back".equals(action)) { host.closeTaskbar(); }
+            return;
+        }
         if (focusZone == FOCUS_TASK) {
-            if ("left".equals(action)) {
+            if ("up".equals(action)) {
+                focusZone = FOCUS_HEADER; invalidate();
+            } else if ("left".equals(action)) {
                 if (selIdx > 0) { selIdx--; selTaskId = ts.get(selIdx).taskId; invalidate(); }
             } else if ("right".equals(action)) {
                 if (selIdx + 1 < n) { selIdx++; selTaskId = ts.get(selIdx).taskId; invalidate(); }
@@ -269,6 +280,31 @@ final class TaskbarView extends View {
             else if ("ok".equals(action)) { executeAction(actIdx); }
             else if ("back".equals(action)) { focusZone = FOCUS_TASK; invalidate(); }
         }
+    }
+
+    private void toggleBypass() {
+        long now = SystemClock.uptimeMillis();
+        TaskbarData.Snapshot cur = snap;
+        boolean target = !(cur != null && cur.bypass);
+        if (now < pendingBypassUntil || PowerMonitor.bypassPending) { toast("正在切换旁路充电，请稍候…"); return; }
+        pendingBypassWant = target;
+        pendingBypassUntil = now + 7000L;
+        toast(target ? "正在开启旁路充电…" : "正在关闭旁路充电…");
+        invalidate();
+        io.execute(new Runnable() {
+            @Override public void run() {
+                final boolean ok = PowerMonitor.setBypassSync(appCtx, target);
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (ok && snap != null) { snap.bypass = target; snap.bypassKnown = true; }
+                        pendingBypassUntil = 0L;
+                        toast(ok ? (target ? "旁路充电已开启（全局直供，电池不充电）" : "旁路充电已关闭")
+                                : "旁路切换未生效（请确认已授予桌面 root 权限）");
+                        refreshSoon();
+                    }
+                });
+            }
+        });
     }
 
     private TaskbarData.TaskItem actionTask() {
@@ -328,6 +364,8 @@ final class TaskbarView extends View {
                         selIdx = idx; selTaskId = ts.get(idx).taskId;
                         host.openTask(ts.get(idx));
                     }
+                } else if ("bypass".equals(hit.key)) {
+                    toggleBypass();
                 } else if (hit.key.startsWith("act:")) {
                     int idx = Integer.parseInt(hit.key.substring(4));
                     focusZone = FOCUS_ACTION; actIdx = idx;
@@ -394,8 +432,8 @@ final class TaskbarView extends View {
         cw = panelW - PAD_X * 2f;
         headerTop = 56f + 40f;
         resTop = headerTop + 88f + 16f;
-        resW = (cw - 4 * GAP) / 5f;
-        for (int i = 0; i < 5; i++) {
+        resW = (cw - 5 * GAP) / 6f;
+        for (int i = 0; i < 6; i++) {
             float x = cx0 + i * (resW + GAP);
             resRects[i].set(x, resTop, x + resW, resTop + RES_H);
         }
@@ -455,33 +493,55 @@ final class TaskbarView extends View {
         drawKeycap(c, "RMENU", cleanX + 14, chipCy, 30f, true);
         c.drawText(cleanTxt, cleanX + 14 + 30 + 10, chipCy + 6, cp);
 
-        Paint rp = Theme.text(18f, th.dark ? 0xFF9CCAFF : th.blueStrong, true);
-        String refTxt = "资源实时刷新";
-        float refW = 18 + 10 + 8 + 8 + rp.measureText(refTxt) + 18;
+        // 旁路充电全局开关胶囊（点击或遥控聚焦 OK 切换，反显权威旁路状态）
+        TaskbarData.Snapshot bs = snap;
+        long nowMs = SystemClock.uptimeMillis();
+        boolean bpKnown = bs != null && bs.bypassKnown;
+        boolean bpOn = (nowMs < pendingBypassUntil) ? pendingBypassWant : (bs != null && bs.bypass);
+        String stateTxt = (!bpKnown && nowMs >= pendingBypassUntil) ? "未知" : (bpOn ? "已开启" : "未开启");
+        Paint bpLp = Theme.text(19f, th.textMain, true);
+        Paint bpSp = Theme.text(16f, bpOn ? th.dark ? 0xFF7DD3FC : th.blueStrong : th.textSub, true);
+        float labelW = bpLp.measureText("旁路充电");
+        float stW = bpSp.measureText(stateTxt);
+        float trackW = 40f;
+        float refW = 16f + 28f + 10f + labelW + 12f + stW + 10f + trackW + 16f;
         float refX = cleanX - 14 - refW;
-        rr(c, refX, chipCy - chipH / 2, refW, chipH, chipH / 2, Theme.paint(th.blueSoft));
-        rr(c, refX, chipCy - chipH / 2, refW, chipH, chipH / 2, Theme.stroke(th.glassBorder, 1.2f));
-        c.drawCircle(refX + 18 + 4, chipCy, 5f, Theme.paint(th.blue));
-        c.drawText(refTxt, refX + 18 + 8 + 8, chipCy + 6, rp);
+        bypassRect.set(refX, chipCy - chipH / 2, refX + refW, chipCy + chipH / 2);
+        hits.add(new Hit(bypassRect, "bypass"));
+        if (focusZone == FOCUS_HEADER && remoteMode) {
+            rr(c, refX - 4, bypassRect.top - 4, refW + 8, chipH + 8, chipH / 2 + 4, Theme.stroke(withAlpha(th.blue, 0x55), 7f));
+        }
+        rr(c, refX, chipCy - chipH / 2, refW, chipH, chipH / 2, Theme.paint(bpOn ? th.blueSoft : th.glass));
+        rr(c, refX, chipCy - chipH / 2, refW, chipH, chipH / 2, Theme.stroke(focusZone == FOCUS_HEADER && remoteMode ? th.blue : (bpOn ? th.blue : th.glassBorder), bpOn || focusZone == FOCUS_HEADER ? 1.8f : 1.2f));
+        float icx = refX + 16f + 14f;
+        rr(c, refX + 16f, chipCy - 14f, 28f, 28f, 9f, Theme.paint(bpOn ? th.blue : th.blueSoft));
+        Theme.drawIcon(c, "bolt", icx, chipCy, 20f, bpOn ? Color.WHITE : th.blue);
+        float lx = refX + 16f + 28f + 10f;
+        c.drawText("旁路充电", lx, chipCy + 6.5f, bpLp);
+        float sx = lx + labelW + 12f;
+        c.drawText(stateTxt, sx, chipCy + 6f, bpSp);
+        float tx = sx + stW + 10f;
+        rr(c, tx, chipCy - 11f, trackW, 22f, 11f, Theme.paint(bpOn ? th.blue : (th.dark ? 0xFF3A4E73 : 0xFFCBD5E1)));
+        c.drawCircle(bpOn ? (tx + trackW - 11f) : (tx + 11f), chipCy, 8f, Theme.paint(Color.WHITE));
     }
 
     private void drawResRow(Canvas c) {
         TaskbarData.Snapshot s = snap;
-        String[] labels = {"CPU 使用率", "GPU 占用", "内存占用", "存储空间", "电池电量"};
-        String[] icons = {"cpu", "gpu", "mem", "disk", "battery"};
-        String[] big = new String[5];
-        String[] small = new String[5];
-        String[] sub = new String[5];
-        float[] pct = new float[5];
-        int[] warn = new int[5]; // 0 正常 1 偏高 2 电量偏低
+        String[] labels = {"CPU 使用率", "GPU 占用", "内存占用", "存储空间", "电池电量", "实时功耗"};
+        String[] icons = {"cpu", "gpu", "mem", "disk", "battery", "power"};
+        String[] big = new String[6];
+        String[] small = new String[6];
+        String[] sub = new String[6];
+        float[] pct = new float[6];
+        int[] warn = new int[6]; // 0 正常 1 偏高 2 电量偏低
 
         if (s == null) {
-            for (int i = 0; i < 5; i++) { big[i] = "—"; small[i] = ""; sub[i] = "采样中…"; }
+            for (int i = 0; i < 6; i++) { big[i] = "—"; small[i] = ""; sub[i] = "采样中…"; }
         } else {
             // CPU
             big[0] = String.valueOf(Math.round(s.cpuPct));
             small[0] = "%";
-            sub[0] = s.cores + " 核 · 1 秒采样";
+            sub[0] = s.cores + " 核";
             pct[0] = s.cpuPct / 100f;
             if (s.cpuPct >= 85) warn[0] = 1;
             // GPU
@@ -512,17 +572,24 @@ final class TaskbarView extends View {
             if (s.batteryPct >= 0) {
                 big[4] = String.valueOf(s.batteryPct);
                 small[4] = "%";
-                String temp = Float.isNaN(s.batteryTemp) ? "" : (Math.round(s.batteryTemp) + "℃ · ");
-                sub[4] = temp + (s.charging ? "充电中" : "未充电");
+                sub[4] = s.bypass ? "旁路中" : (s.charging ? "充电中" : (s.plugged ? "插电未充" : "未充电"));
                 pct[4] = s.batteryPct / 100f;
-                if (s.batteryPct <= 20 && !s.charging) warn[4] = 2;
+                if (s.batteryPct <= 20 && !s.charging && !s.bypass) warn[4] = 2;
             } else { big[4] = "—"; small[4] = ""; sub[4] = "不可用"; }
+            // 功耗（接电源显示适配器输入功率，未接电源显示电池放电功率）
+            float pw = (s.plugged && s.inputW >= 0f) ? s.inputW : s.batteryW;
+            if (pw >= 0f) {
+                big[5] = String.format(Locale.US, "%.1f", pw);
+                small[5] = "W";
+                sub[5] = s.bypass ? "旁路直供" : (s.plugged ? "适配器输入" : "电池放电");
+                pct[5] = Math.min(1f, pw / 45f);
+            } else { big[5] = "—"; small[5] = ""; sub[5] = "不可用"; }
         }
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             RectF r = resRects[i];
-            rr(c, r.left, r.top, r.width(), r.height(), 24, Theme.paint(th.glass));
-            rr(c, r.left, r.top, r.width(), r.height(), 24, Theme.stroke(th.glassBorder, 1.3f));
+            rr(c, r.left, r.top, r.width(), r.height(), 24, Theme.paint(i == 5 && s != null && s.bypass ? th.blueSoft : th.glass));
+            rr(c, r.left, r.top, r.width(), r.height(), 24, Theme.stroke(i == 5 && s != null && s.bypass ? th.blue : th.glassBorder, 1.3f));
             // 图标 + 标题
             rr(c, r.left + 22, r.top + 16, 30, 30, 10, Theme.paint(th.blueSoft));
             drawResIcon(c, icons[i], r.left + 37, r.top + 31, 18, th.blue);
@@ -536,10 +603,10 @@ final class TaskbarView extends View {
             }
             // 进度条 + 右下副标题
             Paint sp = Theme.text(14f, th.textFaint, false);
-            String subStr = ellipsize(sub[i], 14f, false, r.width() - 140f);
+            String subStr = ellipsize(sub[i], 14f, false, r.width() * 0.48f);
             float subW = sp.measureText(subStr);
-            float barX = r.left + 22, barW = r.width() - 44 - subW - 12f;
-            if (barW < 44f) barW = 44f;
+            float barX = r.left + 22, barW = r.width() - 44 - subW - 10f;
+            if (barW < 36f) barW = 36f;
             float barY = r.top + 88f, barH = 8f;
             rr(c, barX, barY, barW, barH, barH / 2, Theme.paint(th.blueSoft));
             float fp = Math.max(0f, Math.min(1f, pct[i]));
@@ -824,6 +891,11 @@ final class TaskbarView extends View {
             items.add(new HItem("RBACK", "取消"));
         } else if (ts.isEmpty()) {
             items.add(new HItem("RBACK", "关闭"));
+        } else if (focusZone == FOCUS_HEADER) {
+            items.add(new HItem("OK", "切换旁路充电"));
+            if (!ts.isEmpty()) items.add(new HItem("DOWN", "返回任务"));
+            if (!ts.isEmpty()) items.add(new HItem("RMENU", "清理全部"));
+            items.add(new HItem("RBACK", "关闭任务栏"));
         } else if (focusZone == FOCUS_ACTION) {
             items.add(new HItem("DPAD", "选择操作"));
             items.add(new HItem("OK", "确认"));
@@ -832,6 +904,7 @@ final class TaskbarView extends View {
         } else {
             items.add(new HItem("DPAD", "选择任务"));
             items.add(new HItem("OK", "打开并置前"));
+            items.add(new HItem("UP", "旁路开关"));
             items.add(new HItem("DOWN", "任务操作"));
             items.add(new HItem("RMENU", "清理全部"));
             items.add(new HItem("RBACK", "关闭"));
@@ -984,6 +1057,16 @@ final class TaskbarView extends View {
             rr(c, cx - w, cy - 2.2f * u, w * 2, 4.4f * u, 2.2f * u, st);
             rr(c, cx - w, cy + 2.2f * u, w * 2, 4.4f * u, 2.2f * u, st);
             c.drawCircle(cx + 3.6f * u, cy - 4.4f * u, 0.9f * u, fl);
+        } else if ("power".equals(kind)) {
+            Path bp = new Path();
+            bp.moveTo(cx + 1.5f * u, cy - 7.5f * u);
+            bp.lineTo(cx - 4.5f * u, cy + 1.2f * u);
+            bp.lineTo(cx - 0.5f * u, cy + 1.2f * u);
+            bp.lineTo(cx - 1.5f * u, cy + 7.5f * u);
+            bp.lineTo(cx + 4.8f * u, cy - 1.5f * u);
+            bp.lineTo(cx + 0.8f * u, cy - 1.5f * u);
+            bp.close();
+            c.drawPath(bp, fl);
         } else { // battery
             float w = 6.6f * u, h = 4.4f * u;
             rr(c, cx - w - 0.8f * u, cy - h, w * 2, h * 2, 1.6f * u, st);

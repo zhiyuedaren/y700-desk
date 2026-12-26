@@ -56,6 +56,9 @@ final class TaskbarData {
         int batteryPct = -1;
         float batteryTemp = Float.NaN;
         boolean charging;
+        boolean plugged;
+        boolean bypass, bypassKnown;
+        float inputW = -1f, batteryW = -1f;
     }
 
     private static final String CMD_GPU_STAT =
@@ -64,7 +67,9 @@ final class TaskbarData {
                     + "cat /sys/class/kgsl/kgsl-3d0/gpuclk 2>/dev/null; echo; "
                     + "cat /sys/class/kgsl/kgsl-3d0/max_gpuclk 2>/dev/null; echo; "
                     + "echo '@@STAT'; head -1 /proc/stat; echo '@@MEM'; "
-                    + "grep -E 'MemTotal|MemAvailable' /proc/meminfo 2>/dev/null";
+                    + "grep -E 'MemTotal|MemAvailable' /proc/meminfo 2>/dev/null; "
+                    + "echo '@@PWR'; dumpsys zuibattery 2>/dev/null | grep -E 'Battery bypass status|AC powered|USB powered'; "
+                    + "echo '@@USB'; cat /sys/class/power_supply/usb/online /sys/class/power_supply/usb/voltage_now /sys/class/power_supply/usb/current_now /sys/class/power_supply/battery/current_now /sys/class/power_supply/battery/voltage_now 2>/dev/null";
 
     private static final Pattern ROOT_RE = Pattern.compile("^RootTask\\s+id=\\d+.*?displayId=(\\d+)");
     private static final Pattern TASK_RE = Pattern.compile(
@@ -103,7 +108,9 @@ final class TaskbarData {
         String pPart = section(out, "@@P", "@@GPU");
         String gpuPart = section(out, "@@GPU", "@@STAT");
         String statPart = section(out, "@@STAT", "@@MEM");
-        String memPart = section(out, "@@MEM", null);
+        String memPart = section(out, "@@MEM", "@@PWR");
+        String pwrPart = section(out, "@@PWR", "@@USB");
+        String usbPart = section(out, "@@USB", null);
 
         Map<String, Integer> pkgPid = new HashMap<>();
         for (String raw : pPart.split("\n")) {
@@ -170,6 +177,30 @@ final class TaskbarData {
 
         // GPU
         parseGpu(gpuPart, s);
+
+        // 旁路与输入/电池功率
+        for (String raw : pwrPart.split("\n")) {
+            String l = raw.trim();
+            if (l.startsWith("Battery bypass status:")) {
+                String v = l.substring(l.indexOf(':') + 1).trim().toLowerCase(java.util.Locale.US);
+                if (v.startsWith("true") || v.startsWith("false")) { s.bypass = v.startsWith("true"); s.bypassKnown = true; }
+            } else if (l.startsWith("AC powered:") && l.toLowerCase(java.util.Locale.US).endsWith("true")) s.plugged = true;
+        }
+        String[] uv = new String[8];
+        int ui = 0;
+        for (String raw : usbPart.split("\n")) { String t = raw.trim(); if (!t.isEmpty() && ui < uv.length) uv[ui++] = t; }
+        if (ui >= 3) {
+            try {
+                if (Long.parseLong(uv[0]) == 1L) {
+                    double v = Double.parseDouble(uv[1]), i = Double.parseDouble(uv[2]);
+                    if (v > 1000000d) { s.inputW = (float) (v * Math.abs(i) / 1e12d); s.plugged = true; }
+                }
+                if (ui >= 5) {
+                    double bi = Double.parseDouble(uv[3]), bv = Double.parseDouble(uv[4]);
+                    if (bv > 1000000d) s.batteryW = (float) (Math.abs(bi) * bv / 1e12d);
+                }
+            } catch (Throwable ignored) { }
+        }
 
         // 内存
         for (String line : memPart.split("\n")) {
@@ -350,7 +381,8 @@ final class TaskbarData {
                 int temp = st.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
                 if (temp != Integer.MIN_VALUE) s.batteryTemp = temp / 10f;
                 int status = st.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-                s.charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
+                s.charging = status == BatteryManager.BATTERY_STATUS_CHARGING;
+                s.plugged = st.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
             }
         } catch (Throwable ignored) { }
         try {

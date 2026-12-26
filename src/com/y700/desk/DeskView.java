@@ -114,6 +114,15 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
     private int batteryPct = 80;
     private long lastBatQueryMs = 0;
+    private boolean bypassToggling = false;
+    private final Runnable powerTick = new Runnable() {
+        @Override public void run() {
+            if (!isAttachedToWindow()) return;
+            PowerMonitor.get(host.getApplicationContext());
+            invalidate();
+            h.postDelayed(this, 2800L);
+        }
+    };
     private List<AppRepo.Item> favCache = new ArrayList<>();
     private long favCacheTime = 0;
     private float favScrollX = 0f;
@@ -159,6 +168,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         // 必须 false：若设为 true，ZUI 在遥控器/手柄按键使窗口退出 touchMode 拿到 View 焦点时，
         // 会给窗口叠加一层约 25% 黑纱（表现为情境提示出现时屏幕灰蒙蒙变暗）。自绘焦点由 Activity 按键分发驱动。
         setFocusable(false);
+        h.postDelayed(powerTick, 2800L);
         setFocusableInTouchMode(false);
         refreshTheme();
         focusKey = isExternal ? "dock:0" : "grid:0";
@@ -405,16 +415,43 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         c.drawText(timeStr, dw - 44, cy + 19f * 0.35f, timeP);
         float curX = dw - 44 - timeP.measureText(timeStr) - 28f;
 
+        PowerMonitor.Snap ps = PowerMonitor.get(host.getApplicationContext());
+        if (ps != null && ps.level >= 0) batteryPct = ps.level;
+        int batCol = ps != null && ps.charging ? (th.dark ? 0xFF4ADE80 : 0xFF16A34A) : (ps != null && ps.bypass ? th.blue : th.textSub);
         float batW = 30f, batH = 18f, batX = curX - batW;
-        rr(c, batX, cy - batH / 2f, batW, batH, 4.5f, Theme.stroke(th.textSub, 2.2f));
-        rr(c, batX + batW - 0.5f, cy - 4f, 3f, 8f, 1.2f, Theme.paint(th.textSub));
+        rr(c, batX, cy - batH / 2f, batW, batH, 4.5f, Theme.stroke(batCol, 2.2f));
+        rr(c, batX + batW - 0.5f, cy - 4f, 3f, 8f, 1.2f, Theme.paint(batCol));
         float innerW = (batW - 7f) * Math.max(0, Math.min(100, batteryPct)) / 100f;
-        if (innerW > 0.8f) rr(c, batX + 3.5f, cy - 5.5f, innerW, 11f, 2f, Theme.paint(th.textSub));
+        if (innerW > 0.8f) rr(c, batX + 3.5f, cy - 5.5f, innerW, 11f, 2f, Theme.paint(batCol));
         Paint bp = Theme.text(15f, th.textSub, false);
         bp.setTextAlign(Paint.Align.RIGHT);
         String bstr = batteryPct + "%";
         c.drawText(bstr, batX - 10f, cy + 15f * 0.35f, bp);
-        curX = batX - 10f - bp.measureText(bstr) - 22f;
+        curX = batX - 10f - bp.measureText(bstr) - 14f;
+
+        if (!isExternal) {
+            String csTxt;
+            int cBg, cFg, cDot;
+            if (ps != null && ps.charging) {
+                csTxt = "充电中";
+                cBg = th.dark ? 0x2622C55E : 0x1622C55E;
+                cFg = th.dark ? 0xFF4ADE80 : 0xFF15803D;
+                cDot = th.dark ? 0xFF4ADE80 : 0xFF22C55E;
+            } else if (ps != null && ps.plugged) {
+                csTxt = "插电未充";
+                cBg = th.blueSoft; cFg = th.blueStrong; cDot = th.blue;
+            } else {
+                csTxt = "未充电";
+                cBg = th.glass; cFg = th.textSub; cDot = th.textFaint;
+            }
+            curX = drawStatusChip(c, curX, cy, csTxt, cBg, cFg, cDot) - 8f;
+            boolean bOn = ps != null && ps.bypass;
+            String bTxt = (ps == null || !ps.bypassKnown) ? "旁路 未知" : (bOn ? "旁路 已开" : "旁路 未开");
+            curX = drawStatusChip(c, curX, cy, bTxt,
+                    bOn ? th.blue : th.glass,
+                    bOn ? Color.WHITE : th.textSub,
+                    bOn ? Color.WHITE : th.textFaint) - 12f;
+        }
 
         Theme.drawIcon(c, "wifi", curX - 13.5f, cy, 27, th.textSub);
         curX -= 27f + 14f;
@@ -425,6 +462,16 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         if (tracker.hasRemote) {
             Theme.drawIcon(c, "remote", curX - 11f, cy, 22, tracker.activeType == InputTracker.REMOTE ? th.blue : th.textSub);
         }
+    }
+
+    private float drawStatusChip(Canvas c, float rightX, float cy, String txt, int bgCol, int fgCol, int dotCol) {
+        Paint tp = Theme.text(12.5f, fgCol, true);
+        float w = tp.measureText(txt) + 30f;
+        float l = rightX - w;
+        rr(c, l, cy - 13f, w, 26f, 13f, Theme.paint(bgCol));
+        c.drawCircle(l + 12f, cy, 3.8f, Theme.paint(dotCol));
+        c.drawText(txt, l + 21f, cy + 4.5f, tp);
+        return l;
     }
 
     /** 动态宽度 Dock：只画真实 Dock 应用 + 全部应用入口（K_ALLAPPS 独立类型，不与 dock 索引冲突）。 */
@@ -1321,6 +1368,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
             {"手柄确认键位置", Store.confirmRight(host) ? "右方 B（Switch 布局）" : "下方 A（Xbox 布局）", "confirmpos"},
             {"手柄/遥控器当前操控屏", mc.extDisplayId() >= 0 ? (Store.controlExt(host) ? "外屏桌面" : "平板桌面") : "平板桌面（未接外屏）", "control"},
             {"帮助", "模拟鼠标与遥控器操作说明 ›", "help"},
+            {"旁路充电", bypassSettingValue(), "bypass"},
             {"一键恢复联想默认桌面", now < restoreConfirmUntil ? "再按一次确认恢复！" : "无 root 也可恢复（点两次执行）", "restore"},
             {"关闭设置", "返回桌面", "close"}
         };
@@ -1354,7 +1402,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
 
         // 标题栏
         c.drawText("帮助 · 模拟鼠标与遥控器操作", 22, 44, Theme.text(28f, th.textMain, true));
-        c.drawText("遥控器专用 · 模拟鼠标按当前前台 App 记忆 · 原生方向键与模拟鼠标互不干扰", 22, 73, Theme.text(15f, th.textSub, false));
+        c.drawText("TV 版默认原生遥控 · 普通应用默认模拟鼠标 · 长按 ‹ 手动切换并记忆", 22, 73, Theme.text(15f, th.textSub, false));
         Paint trp = Theme.text(14f, th.textFaint, false);
         trp.setTextAlign(Paint.Align.RIGHT);
         c.drawText("桌面设置 → 帮助 可随时查看", CW - 22, 44, trp);
@@ -1437,11 +1485,11 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         rr(c, rx, 90, 7, 106, 4, Theme.paint(th.blue));
         c.drawText("长按 ‹ 返回 0.6 秒", rx + 26, 133, Theme.text(27f, th.blueStrong, true));
         c.drawText("切换「原生遥控 / 模拟鼠标」", rx + 272, 133, Theme.text(22f, th.textMain, true));
-        c.drawText("按当前前台 App 记忆：常用鼠标类 App 切一次即可永久记住；其他 App 默认仍为原生遥控", rx + 26, 173, Theme.text(15.5f, th.textSub, false));
+        c.drawText("自动识别默认：有 TV（Leanback）入口的默认原生遥控，普通应用默认模拟鼠标；手动切过的 App 会记住偏好", rx + 26, 173, Theme.text(15.5f, th.textSub, false));
 
         // 四张模式卡
         drawHelpModeCard(c, rx, 210, 492, 198, innerBg, th.blueStrong, 0,
-                "原生遥控模式（默认）",
+                "原生遥控模式（TV 版默认）",
                 new String[]{
                     "方向键：移动界面焦点（按住连续移动）",
                     "OK 短按：打开/确认 · 长按 OK：应用菜单",
@@ -1449,7 +1497,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                     "短按 ‹：返回上一页 · 长按 ‹：开启鼠标"
                 });
         drawHelpModeCard(c, 888, 210, 492, 198, innerBg, th.blue, 1,
-                "模拟鼠标 · 普通态（蓝光标）",
+                "模拟鼠标 · 普通态（普通 App 默认）",
                 new String[]{
                     "方向键：移动光标（按住加速、平滑跟随）",
                     "OK 短按：左键点击（带蓝色涟漪反馈）",
@@ -1476,7 +1524,7 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         // 底部提示条（双行 4 点）
         rr(c, rx, 634, rw, 42, 12, Theme.paint(innerBg));
         c.drawText("· 光标 5 秒不动自动隐藏，任意方向/OK 一动原位亮起     · 手指一触屏立即收起光标与提示条，按遥控键恢复", rx + 16, 653, Theme.text(13.5f, th.textSub, false));
-        c.drawText("· 鼠标只作用于当前操控屏（看右上角蓝遥控图标）     · 全屏监视外屏时鼠标固定作用于外屏", rx + 16, 671, Theme.text(13.5f, th.textSub, false));
+        c.drawText("· 鼠标只作用于当前操控屏（看右上角遥控/鼠标角标）     · 全屏监视外屏时鼠标固定作用于外屏", rx + 16, 671, Theme.text(13.5f, th.textSub, false));
 
         c.restore();
 
@@ -1741,6 +1789,8 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
                 }
             } else if ("help".equals(k)) {
                 openHelp();
+            } else if ("bypass".equals(k)) {
+                toggleBypassFromSettings();
             } else if ("close".equals(k)) closePopup();
         } else if (ma.startsWith("ctx:")) {
             if (ctxItem == null) { closePopup(); return; }
@@ -1862,6 +1912,35 @@ final class DeskView extends View implements ModeController.Listener, AppRepo.Li
         popup = POP_HELP;
         focusKey = "m:0";
         invalidate();
+    }
+
+    private String bypassSettingValue() {
+        PowerMonitor.Snap ps = PowerMonitor.get(host.getApplicationContext());
+        String s = ps.bypassKnown ? (ps.bypass ? "已开启 ✓（点击关闭）" : "未开启（点击开启）") : "状态检测中…";
+        return s + (ps.plugged ? " · 已接电源" : " · 未接电源");
+    }
+
+    private void toggleBypassFromSettings() {
+        if (bypassToggling || PowerMonitor.bypassPending) { toast("正在切换旁路充电，请稍候…"); return; }
+        final PowerMonitor.Snap ps = PowerMonitor.get(host.getApplicationContext());
+        final boolean target = !(ps != null && ps.bypass);
+        final boolean wasPlugged = ps != null && ps.plugged;
+        bypassToggling = true;
+        toast(target ? "正在开启旁路充电…" : "正在关闭旁路充电…");
+        invalidate();
+        PowerMonitor.setBypassAsync(host.getApplicationContext(), target, new PowerMonitor.BypassCallback() {
+            @Override public void onDone(boolean ok, boolean actualOn) {
+                bypassToggling = false;
+                if (ok) {
+                    String tip = target ? (wasPlugged ? "旁路充电已开启（全局直供，电池不充电）" : "旁路充电已开启（接上充电器后即直供）")
+                            : "旁路充电已关闭";
+                    toast(tip);
+                } else {
+                    toast("旁路切换未生效（请确认已授予桌面 root 权限）");
+                }
+                invalidate();
+            }
+        });
     }
 
     private void backFromHelp() {

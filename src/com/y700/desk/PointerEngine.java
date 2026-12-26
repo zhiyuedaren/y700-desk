@@ -95,7 +95,7 @@ final class PointerEngine {
             PointerEngine e = get();
             int disp = HomeKeyDaemon.resolveKeyTargetDisplayId();
             String pkg = e.topPkgs.get(disp);
-            return pkg != null && e.pointerPkgs.contains(pkg);
+            return pkg != null && e.isPointerPkg(pkg);
         } catch (Throwable t) { return false; }
     }
 
@@ -117,7 +117,11 @@ final class PointerEngine {
     });
     private void submit(Runnable r) { try { ptr.execute(r); } catch (Throwable ignored) { } }
 
-    private final Set<String> pointerPkgs = ConcurrentHashMap.newKeySet();
+    // 覆盖名单（长按 ‹ 显式指定）：ptrOverridePkgs 强制鼠标，nativeOverridePkgs 强制原生；未列入者按 TV/非TV 自动判定
+    private final Set<String> ptrOverridePkgs = ConcurrentHashMap.newKeySet();
+    private final Set<String> nativeOverridePkgs = ConcurrentHashMap.newKeySet();
+    private volatile Set<String> leanbackPkgs = new HashSet<>();
+    private volatile long leanbackAtMs = 0L;
     private final Map<Integer, String> topPkgs = new ConcurrentHashMap<>();
     private volatile long lastFgPollMs = 0L;
 
@@ -189,8 +193,12 @@ final class PointerEngine {
         // 前台包轮询线程（每 600ms 一次 dumpsys activity activities，轻量解析 topResumedActivity）
         Thread fg = new Thread(new Runnable() {
             @Override public void run() {
+                try { refreshLeanbackPackages(); } catch (Throwable ignored) { }
                 while (HomeKeyDaemon.isDaemonAlive()) {
-                    try { pollForeground(); } catch (Throwable ignored) { }
+                    try { pollForeground(true); } catch (Throwable ignored) { }
+                    if (SystemClock.uptimeMillis() - leanbackAtMs > 30000L) {
+                        try { refreshLeanbackPackages(); } catch (Throwable ignored) { }
+                    }
                     try { Thread.sleep(600); } catch (InterruptedException ignored) { }
                 }
             }
@@ -225,18 +233,21 @@ final class PointerEngine {
 
     // ==================== 模式记忆（持久化到 App files 目录，重启/升级不丢） ====================
 
-    private synchronized void loadModes() {
-        pointerPkgs.clear();
+    private void loadModes() {
+        ptrOverridePkgs.clear();
+        nativeOverridePkgs.clear();
         try {
             if (!MODE_FILE.exists()) return;
             BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(MODE_FILE), "UTF-8"));
             String line;
             while ((line = br.readLine()) != null) {
                 line = line.trim();
-                if (line.length() > 2 && line.indexOf('.') > 0 && line.indexOf(' ') < 0) pointerPkgs.add(line);
+                if (line.startsWith("-") && line.length() > 4 && line.indexOf(' ') < 0) nativeOverridePkgs.add(line.substring(1));
+                else if (line.length() > 2 && line.indexOf('.') > 0 && line.indexOf(' ') < 0) ptrOverridePkgs.add(line);
             }
             br.close();
-            System.out.println("ptr loaded pointer modes count=" + pointerPkgs.size());
+            System.out.println("ptr loaded overrides ptr=" + ptrOverridePkgs.size() + " native=" + nativeOverridePkgs.size()
+                    + " (auto: TV native / non-TV pointer)");
         } catch (Throwable t) { System.out.println("ptr loadModes err " + t); }
     }
 
@@ -245,15 +256,17 @@ final class PointerEngine {
         try {
             File dir = MODE_FILE.getParentFile();
             if (dir != null && !dir.exists()) dir.mkdirs();
+            java.util.Set<String> all = new java.util.TreeSet<>();
+            for (String p : ptrOverridePkgs) all.add(p);
+            for (String p : nativeOverridePkgs) all.add("-" + p);
             FileWriter fw = new FileWriter(tmp, false);
-            ListSortHelper.writeSorted(fw, pointerPkgs);
+            for (String line : all) fw.write(line + "\n");
             fw.close();
             if (!tmp.renameTo(MODE_FILE)) {
                 FileWriter fw2 = new FileWriter(MODE_FILE, false);
-                ListSortHelper.writeSorted(fw2, pointerPkgs);
+                for (String line : all) fw2.write(line + "\n");
                 fw2.close();
             }
-            // 保持属主为 App uid，避免 App 侧读取遇到权限问题
             try {
                 java.io.File parentDir = MODE_FILE.getParentFile();
                 long uid = android.system.Os.stat(parentDir.getAbsolutePath()).st_uid;
@@ -263,11 +276,47 @@ final class PointerEngine {
         } catch (Throwable t) { System.out.println("ptr saveModes err " + t); }
     }
 
-    static class ListSortHelper {
-        static void writeSorted(FileWriter fw, Set<String> set) throws java.io.IOException {
-            java.util.ArrayList<String> l = new java.util.ArrayList<>(set);
-            java.util.Collections.sort(l);
-            for (String s : l) { fw.write(s); fw.write("\n"); }
+    /** 自动默认规则（沿用老仓 AppInputRouter 的 Leanback 判定）：有 Leanback 入口的 TV 版默认原生遥控，普通 App 默认鼠标；桌面自身保持原生。 */
+    private boolean defaultPointerFor(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if ("com.y700.desk".equals(pkg) || pkg.startsWith("com.android.systemui")) return false;
+        return !leanbackPkgs.contains(pkg);
+    }
+
+    private boolean isPointerPkg(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (ptrOverridePkgs.contains(pkg)) return true;
+        if (nativeOverridePkgs.contains(pkg)) return false;
+        return defaultPointerFor(pkg);
+    }
+
+    /** 查询全部声明了 CATEGORY_LEANBACK_LAUNCHER 入口的包（与老仓 AppInputRouter 同一特征源，root 查询不受应用可见性限制）。 */
+    private void refreshLeanbackPackages() {
+        Process pr = null;
+        java.util.HashSet<String> set = new java.util.HashSet<>();
+        try {
+            pr = new ProcessBuilder("/system/bin/sh", "-c",
+                    "export PATH=/system/bin:/system_ext/bin:$PATH; pm query-activities -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER --brief 2>/dev/null")
+                    .redirectErrorStream(true).start();
+            BufferedReader br = new BufferedReader(new InputStreamReader(pr.getInputStream(), "UTF-8"));
+            String line;
+            java.util.regex.Pattern compRe = java.util.regex.Pattern.compile("^([a-zA-Z0-9_.]+)/[^\\s]+$");
+            while ((line = br.readLine()) != null) {
+                String t = line.trim();
+                java.util.regex.Matcher m = compRe.matcher(t);
+                if (m.matches()) set.add(m.group(1));
+            }
+            br.close();
+            pr.waitFor(3, TimeUnit.SECONDS);
+        } catch (Throwable t) {
+            System.out.println("ptr leanback query err " + t);
+        } finally {
+            if (pr != null) try { pr.destroyForcibly(); } catch (Throwable ignored) { }
+        }
+        if (!set.isEmpty()) {
+            leanbackPkgs = set;
+            leanbackAtMs = SystemClock.uptimeMillis();
+            System.out.println("ptr leanback pkgs count=" + set.size() + " " + set);
         }
     }
 
@@ -280,13 +329,18 @@ final class PointerEngine {
             return;
         }
         resetTransient("toggle_mode", true);
-        boolean nowPointer;
-        if (pointerPkgs.contains(pkg)) {
-            pointerPkgs.remove(pkg);
-            nowPointer = false;
+        boolean nowPointer = !isPointerPkg(pkg);
+        boolean def = defaultPointerFor(pkg);
+        if (nowPointer == def) {
+            // 切回默认规则即移除手动覆盖，后续始终跟随 TV/非TV 自动默认
+            ptrOverridePkgs.remove(pkg);
+            nativeOverridePkgs.remove(pkg);
+        } else if (nowPointer) {
+            nativeOverridePkgs.remove(pkg);
+            ptrOverridePkgs.add(pkg);
         } else {
-            pointerPkgs.add(pkg);
-            nowPointer = true;
+            ptrOverridePkgs.remove(pkg);
+            nativeOverridePkgs.add(pkg);
         }
         saveModes();
         sub = SUB_NORMAL;
@@ -299,7 +353,8 @@ final class PointerEngine {
         }
         HomeKeyDaemon.remoteActive = true;
         System.out.println("ptr toggle mode pkg=" + pkg + " disp=" + disp + " -> pointer=" + nowPointer);
-        forceBroadcastState(disp, nowPointer, nowPointer ? (nowPointer ? "已开启模拟鼠标 · 已记住本应用" : "") : "已切回原生遥控 · 已记住本应用");
+        String tipMsg = (nowPointer ? "已切到模拟鼠标" : "已切回原生遥控") + (nowPointer == def ? "（自动默认）" : " · 已记住本应用偏好");
+        forceBroadcastState(disp, nowPointer, tipMsg);
         syncCursorNow();
     }
 
@@ -664,6 +719,7 @@ final class PointerEngine {
                 resetTransient("top_pkg_change", true);
             }
             currentDisp = disp; currentPkg = pkg;
+            System.out.println("ptr target disp=" + disp + " pkg=" + pkg + " pointer=" + isPointerOnDisp(disp) + " defPtr=" + defaultPointerFor(pkg));
             if (!posInitialized || lastPosByDisp.get(disp) != null && (x < 0 || x > W || y < 0 || y > H)) {
                 resetPositionForDisp(disp, lastPosByDisp.get(disp) == null);
             } else {
@@ -781,8 +837,7 @@ final class PointerEngine {
     }
 
     private boolean isPointerOnDisp(int disp) {
-        String pkg = topPkgs.get(disp);
-        return pkg != null && pointerPkgs.contains(pkg);
+        return isPointerPkg(topPkgs.get(disp));
     }
 
     private void noteRemoteActivity(boolean forcePush) {

@@ -203,3 +203,8 @@
   - OK（28）打开外屏抽屉、BACK（158）关闭外屏抽屉，平板 `MonitorActivity` 全程前台不变；
   - 外屏前台切到第三方图库（`com.zui.gallery`）后注入方向/OK/BACK，BACK 将外屏图库退回外屏桌面（焦点框在外屏「夸克网盘」上可见），平板 `MonitorActivity` 与 `monitor_full=true` 保持不变；
   - 长按 `≡`（0.7s）后 `monitor_full=false`、`control_ext=false`，平板回到 `MainActivity` 主屏且 `TYPE_ACCESSIBILITY_OVERLAY`（`mBaseLayer=311000`）悬浮小窗自动重新挂出并以 30fps 拉流（蓝遥控角标回到平板右上角）；关闭小窗后无障碍服务保持正常开启。
+
+
+## 9. 小窗预览静音（2026-12-26 v0.2.3 已上线）
+- 抓帧守护只回传视频帧，外屏 App 声音实际走平板系统 `STREAM_MUSIC` 输出。悬浮小窗标题栏「全屏」与「关闭」之间新增喇叭按钮：点击静音/取消静音媒体流（`AudioManager.adjustStreamVolume(STREAM_MUSIC, ADJUST_MUTE/ADJUST_TOGGLE_MUTE, 0)`，失败回退 root `input keyevent 164`），静音时琥珀色 `mute` 图标、未静音 `sound` 图标，底部保留状态栏文字区域不变。
+- 静音状态存 `sm_muted`；若静音是由小窗主动开启的（`weMuted`），手动点 `×` 关闭小窗或点小窗进入全屏时会自动恢复媒体声音并复位 `sm_muted=false`，避免影响用户后续听其他 App。

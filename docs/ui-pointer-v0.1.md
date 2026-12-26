@@ -111,3 +111,10 @@
   - 拖动锁态：`[● 拖动锁定] 方向 拖动  [OK] 放下  原地放下=菜单  [←] 取消拖动  长按返回 切换鼠标模式`。
   - 顺手修复 `drawPointerBottomHint` 原先把 `tracker.activeType == REMOTE` 当 `external` 参数传入导致平板遥控态提示条字号放大到 18px 的问题，现按 `isExternal` 取尺寸（平板 `ts=14`、外屏 `ts=18`）。四态底栏对比图：`ui/32_pointer_bars_v2.png`。
 - **前台包记忆准确性修复**：`doTogglePointerMode()` 原调用的 `pollForeground()` 带 400ms 节流，长按 0.6s 定时器触发时会被节流跳过而读到旧包名（曾把桌面长按记忆误写到 `mark.via`）。已改为 `pollForeground(true)` 强制绕过缓存实时解析，且同一 Display 下只取第一条（最顶部）`topResumedActivity`，`pointerPkgs` 改用 `ConcurrentHashMap.newKeySet()` 保证后台解析线程与 `tickBadges` 读取并发安全。
+
+### 6.6 v0.1.2 迭代：默认 TV=原生遥控 / 非 TV=模拟鼠标自动识别（2026-12-26 用户拍板并真机验证）
+- **规则变更**：放弃 §5 原设想「默认全原生 + 按包名 opt-in」。恢复老仓 `AppInputRouter` 思路：守护 `PointerEngine` 用 root `pm query-activities -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER --brief` 查询声明了 TV（Leanback）入口的包集合（本机 7 个），启动即查并每 30s 刷新。
+  - `defaultPointerFor(pkg)`：`com.y700.desk`（桌面自身）与 `com.android.systemui*` 默认原生遥控（保住桌面、设置弹窗、任务栏 D-pad 焦点与帮助页导航）；其余包属于 Leanback 集合 → 原生遥控，不属于 → 模拟鼠标。
+  - 手动长按 `‹` 0.6s 仍可切换当前前台 App：若切到与默认相反的态，写入覆盖集并落盘 `pointer_apps.txt`（`pkg`=强制鼠标，`-pkg`=强制原生）；若切回默认态则直接删除该包覆盖，回归纯自动默认。Toast 会提示「（自动默认）」或「· 已记住本应用偏好」。
+  - 右上角遥控/鼠标组合角标、提示条与光标控制统一走 `isPointerPkg` 新判定，无需额外适配。
+- **真机验证（2026-12-26）**：守护日志确认 `com.y700.desk pointer=false defPtr=false`、`mark.via pointer=true defPtr=true`（Via 无 TV 入口默认鼠标）、`com.netease.filmlytv pointer=false defPtr=false`（网易爆米花声明 Leanback 入口默认原生遥控且画面无鼠标光标）。帮助页文案同步改为「TV 版默认原生遥控 · 普通应用默认模拟鼠标 · 长按 ‹ 手动切换并记忆」。
